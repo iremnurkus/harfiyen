@@ -1,0 +1,11 @@
+@Harfiyen.Api_HostAddress = http://localhost:5079
+
+GET {{Harfiyen.Api_HostAddress}}/openapi/v1.json
+Accept: application/json
+
+###
+
+GET {{Harfiyen.Api_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###

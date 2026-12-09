@@ -1,0 +1,10 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/.next/
+**/out/
+**/coverage/
+**/.env.local
+*.user
+*.suo
+.DS_Store
