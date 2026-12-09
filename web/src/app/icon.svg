@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" width="120" height="120" role="img" aria-label="Harfiyen">
+  <g fill="none" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="8" y="12" width="50" height="50" rx="12" fill="#C94A1E" stroke="none"/>
+    <rect x="8" y="8" width="50" height="50" rx="12" fill="#FF6B35" stroke="none"/>
+    <path d="M23 21v24M43 21v24M23 33h20" stroke="#1E1B4B"/>
+    <rect x="62" y="12" width="50" height="50" rx="12" fill="#0E0C2E" stroke="none"/>
+    <rect x="62" y="8" width="50" height="50" rx="12" fill="#1E1B4B" stroke="none"/>
+    <path d="M76 46l11-26 11 26M81 38h12" stroke="#FFF4E0"/>
+    <rect x="8" y="66" width="50" height="50" rx="12" fill="#E6D6B8" stroke="none"/>
+    <rect x="9" y="63" width="48" height="48" rx="11" fill="#FFFFFF" stroke="#E6D6B8" stroke-width="2"/>
+    <path d="M25 100V74h10a7 7 0 0 1 0 14H25M34 88l9 12" stroke="#1E1B4B"/>
+    <g transform="rotate(-14 89 85)">
+      <rect x="64" y="64" width="50" height="50" rx="12" fill="#1E8577" stroke="none"/>
+      <rect x="64" y="60" width="50" height="50" rx="12" fill="#2BB3A3" stroke="none"/>
+      <path d="M81 98V72h17M81 85h14" stroke="#1E1B4B"/>
+    </g>
+  </g>
+</svg>

@@ -702,7 +702,7 @@ export default function Home() {
       <header className="topbar">
         <a className="brand" href="/" aria-label="Harfiyen ana sayfa">
           <span className="brand-mark" aria-hidden="true">H</span>
-          <span>Harfiyen</span>
+          <span>harfiyen</span>
         </a>
       </header>
 
@@ -1116,7 +1116,7 @@ export default function Home() {
       )}
 
       <footer className="footer" style={{ justifyContent: "center" }}>
-        <span>Harfiyen</span>
+        <span>harfiyen</span>
       </footer>
     </main>
   );

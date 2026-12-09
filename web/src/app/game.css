@@ -653,3 +653,97 @@ h1, h2, h3, .brand, .room-code, .definition-text, .score-value { font-weight: 70
 .room-panel:has(.room-code-card) .player-slot { min-height: 13rem; }
 .room-panel:has(.room-code-card) .player-avatar { width: 4.25rem; font-size: 1.875rem; }
 .room-panel:has(.room-code-card) { row-gap: var(--space-4); }
+
+/* ══════════ Yön A · Harf Taşı ══════════ */
+:root {
+  --background: #fff4e0;
+  --surface: #ffffff;
+  --cell: #fff4e0;
+  --foreground: #1e1b4b;
+  --secondary: #5b5785;
+  --accent: #ff6b35;
+  --accent-deep: #c94a1e;
+  --on-accent: #1e1b4b;
+  --mint: #2bb3a3;
+  --mint-deep: #1e8577;
+  --line: #e6d6b8;
+  --radius: 14px;
+  --serif: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  --sans: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+}
+@keyframes sira-nabiz { 0% { box-shadow: 0 0 0 0 rgba(255, 107, 53, 0.5); } 100% { box-shadow: 0 0 0 10px rgba(255, 107, 53, 0); } }
+
+button:focus-visible, a:focus-visible, input:focus-visible { outline-color: var(--foreground); }
+h1, h2, h3, .brand, .definition-text, .room-code { font-weight: 800; letter-spacing: -0.025em; }
+
+/* Logo */
+.brand { font-size: 1.375rem; font-weight: 800; letter-spacing: -0.03em; }
+.brand-mark { width: 2.25rem; border-radius: 0; }
+
+/* Düğmeler: basılabilir taş */
+.primary-button, .buzz-button, .answer-submit {
+  border: 0; border-radius: var(--radius); background: var(--accent); color: var(--on-accent);
+  box-shadow: 0 4px 0 var(--accent-deep); font-weight: 800;
+  transition: transform 0.08s ease-out, box-shadow 0.08s ease-out, background-color 0.12s linear;
+}
+.primary-button:hover:not(:disabled), .buzz-button:hover:not(:disabled), .answer-submit:hover:not(:disabled) { background: #ff7d4f; }
+.primary-button:active:not(:disabled), .buzz-button:active:not(:disabled), .answer-submit:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--accent-deep); }
+.primary-button:disabled, .buzz-button:disabled, .answer-submit:disabled { opacity: 0.5; }
+.secondary-button, .copy-button { border: 2px solid var(--foreground); border-radius: var(--radius); background: var(--surface); box-shadow: 0 3px 0 var(--foreground); }
+.secondary-button:hover:not(:disabled), .copy-button:hover:not(:disabled) { border-color: var(--foreground); background: var(--cell); }
+.ready-button.is-ready { border-color: var(--foreground); background: var(--foreground); color: var(--background); box-shadow: 0 3px 0 #0e0c2e; }
+.connection-pill, .connection-pill span { border-radius: 999px; }
+
+/* Giriş alanları */
+.room-form input, .join-form input, .answer-input { border: 2px solid var(--foreground); border-radius: var(--radius); background: var(--surface); }
+
+/* Kartlar */
+.room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form,
+.room-panel:has(.room-code-card) .player-slot {
+  border: 0; border-radius: 24px; background: var(--surface); box-shadow: 0 6px 0 var(--line);
+}
+.room-panel:has(.room-code-card) .room-code-card { border-bottom: 2px dashed var(--line); }
+.player-avatar { border-radius: var(--radius); background: var(--cell); border-color: var(--line); }
+.player-avatar.is-host { border-color: var(--accent-deep); background: var(--accent); color: var(--foreground); }
+.player-status.is-ready { color: var(--mint-deep); }
+.how-steps li::before { color: var(--accent-deep); font-weight: 800; }
+dialog { border: 0; border-radius: 24px; background: var(--surface); box-shadow: 0 8px 0 var(--line); }
+.feedback, .error-feedback, .success-feedback { border-radius: var(--radius); box-shadow: 0 6px 20px rgba(30, 27, 75, 0.14); }
+.error-feedback { border-color: #b3261e; color: #b3261e; }
+.success-feedback { border-color: var(--mint); }
+
+/* Oyun: puan tablosu */
+.game-topbar { border-bottom: 2px dashed var(--line); }
+.score-bar { gap: var(--space-2); }
+.score-entry, .game-screen > .score-bar .score-entry { margin: 0; border: 0; border-radius: var(--radius); background: var(--surface); box-shadow: 0 3px 0 var(--line); }
+.score-entry.is-active { background: var(--foreground); box-shadow: 0 3px 0 #0e0c2e; }
+.score-entry.is-active .score-name, .score-entry.is-active .score-value { color: var(--background); }
+@media (min-width: 1000px) { .game-screen > .score-bar { gap: var(--space-2); } }
+
+/* Oyun: harf taşları */
+.letter-row { gap: var(--space-2); }
+.letter-box { border: 0; border-radius: var(--radius); background: var(--surface); color: var(--foreground); box-shadow: 0 5px 0 var(--line); font-weight: 800; }
+.letter-box.is-open { background: var(--accent); color: var(--foreground); box-shadow: 0 5px 0 var(--accent-deep); }
+.letter-box.is-space { background: transparent; box-shadow: none; }
+.question-card.is-correct .letter-box:not(.is-space) { border: 0; background: var(--mint); color: var(--foreground); box-shadow: 0 5px 0 var(--mint-deep); }
+.metric-box { border: 2px solid var(--foreground); border-radius: var(--radius); background: var(--surface); }
+.points-box { background: var(--foreground); color: var(--background); box-shadow: 0 3px 0 #0e0c2e; }
+.question-card.is-correct .metric-box { border-color: var(--mint-deep); }
+
+/* Oyun: harf seçme tahtası */
+.board-grid { gap: var(--space-2); border: 0; background: transparent; }
+.board-slot { border: 0; border-radius: 12px; background: var(--surface); color: var(--foreground); box-shadow: 0 4px 0 var(--line); }
+.board-slot.can-select { box-shadow: 0 4px 0 var(--accent); }
+.board-slot.can-select:hover, .board-slot.can-select:focus-visible { background: var(--accent); color: var(--foreground); box-shadow: 0 4px 0 var(--accent-deep); }
+.board-slot.is-resolved { background: #f2e3c6; color: var(--secondary); box-shadow: none; opacity: 1; }
+
+/* Yerleşim: içerik ekranın ortasında değil, üstte başlar */
+.hero, .hero.is-start, .hero.is-waiting { flex: 0 0 auto; align-items: stretch; justify-content: flex-start; padding-block: clamp(2rem, 9vh, 6rem) var(--space-5); }
+.hero.is-waiting { align-items: flex-start; }
+.game-screen { flex: 0 0 auto; justify-content: flex-start; align-content: start; padding-block: clamp(2rem, 9vh, 6rem) var(--space-5); }
+.app-shell:has(.game-screen) .topbar, .topbar { padding-block: var(--space-3) 0; }
+
+/* Sırası gelen oyuncu: lacivert dolgu, krem isim, mandalina puan */
+.score-entry.is-active, .game-screen > .score-bar .score-entry.is-active { background: var(--foreground); box-shadow: 0 3px 0 #0e0c2e; animation: none; outline: 3px solid var(--accent); outline-offset: 3px; }
+.score-entry.is-active .score-name { color: var(--background); font-weight: 700; }
+.score-entry.is-active .score-value { color: var(--accent); }
