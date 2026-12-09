@@ -1,0 +1,483 @@
+.game-screen {
+  width: min(100%, 70rem);
+  margin-inline: auto;
+  padding-block: clamp(3rem, 8vw, 6rem);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.game-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line);
+}
+
+.game-meta {
+  color: var(--secondary);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.score-bar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0 var(--space-3);
+}
+
+.score-entry {
+  display: flex;
+  min-width: 0;
+  min-height: 5rem;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  transition: font-weight 0.12s linear, background-color 0.12s linear,
+    border-color 0.12s linear;
+}
+
+.score-entry.is-me .score-name {
+  font-weight: 600;
+}
+
+.score-entry.is-active .score-name {
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.score-entry.is-active {
+  border: 1px solid var(--accent);
+  background: var(--accent);
+}
+
+.score-name {
+  overflow-wrap: anywhere;
+  color: var(--secondary);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.2;
+  transition: font-weight 0.12s linear;
+}
+
+.score-value {
+  color: var(--foreground);
+  font-family: var(--serif);
+  font-size: 1.5rem;
+  font-variation-settings: "opsz" 72;
+  font-weight: 600;
+  line-height: 1.1;
+}
+
+.score-entry.is-active .score-value {
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.question-card,
+.board-card,
+.round-end-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding: var(--space-4) clamp(1rem, 4vw, 2.5rem);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.question-definition {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.definition-text {
+  max-width: 34ch;
+  margin: 0;
+  color: var(--foreground);
+  font-family: var(--serif);
+  font-size: clamp(1.5rem, 5vw, 2rem);
+  font-variation-settings: "opsz" 72;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+.letter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.letter-box {
+  display: grid;
+  width: clamp(2rem, 8vw, 2.75rem);
+  aspect-ratio: 1;
+  flex: 0 0 auto;
+  place-items: center;
+  border: 0;
+  border: 2px solid var(--foreground);
+  border-radius: 0;
+  background: var(--surface);
+  color: var(--secondary);
+  font-family: var(--serif);
+  font-size: 1.5rem;
+  font-variation-settings: "opsz" 72;
+  font-weight: 400;
+  line-height: 1;
+  transition: font-weight 0.12s linear;
+}
+
+.letter-box.is-open {
+  border-color: var(--accent);
+  background: var(--background);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.letter-box.is-space {
+  width: 0.75rem;
+  border-color: transparent;
+  background: transparent;
+}
+
+.question-card.is-correct .letter-box:not(.is-space) {
+  border-color: #164b33;
+  background: #164b33;
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.question-content-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.question-content-row .letter-row {
+  min-width: 0;
+}
+
+.question-side-info {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: center;
+}
+
+.metric-box {
+  display: grid;
+  width: 4.5rem;
+  min-height: 3.5rem;
+  place-items: center;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--foreground);
+  font-family: var(--serif);
+  font-size: 1.5rem;
+  font-variation-settings: "opsz" 72;
+  font-weight: 600;
+  line-height: 1;
+}
+
+.timer-box {
+  width: 3.5rem;
+  min-height: 2.5rem;
+  border-color: var(--line);
+  color: var(--secondary);
+  font-family: var(--sans);
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.points-box {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.question-card.is-correct .metric-box {
+  border-color: var(--foreground);
+}
+
+.question-card.is-correct .timer-box {
+  background: transparent;
+  color: var(--foreground);
+}
+
+.answer-form {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.answer-input {
+  min-width: 0;
+  flex: 1;
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.answer-submit {
+  flex: 0 0 auto;
+  justify-content: center;
+  margin-top: 0;
+}
+
+.buzz-button {
+  width: 100%;
+  min-height: 3.5rem;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-size: 1.0625rem;
+  font-weight: 600;
+}
+
+.buzz-button:active {
+  font-weight: 500;
+}
+
+.start-button {
+  width: 100%;
+  justify-content: center;
+  margin-top: var(--space-2);
+}
+
+.board-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.board-slot {
+  display: flex;
+  min-width: 0;
+  aspect-ratio: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-1);
+  border: 1px solid var(--cell);
+  border-radius: var(--radius);
+  background: var(--cell);
+  color: var(--foreground);
+  font-weight: 400;
+  user-select: none;
+  transition: font-weight 0.12s linear, border-color 0.12s linear,
+    background-color 0.12s linear, color 0.12s linear;
+}
+
+.board-slot .slot-letter {
+  color: inherit;
+  font-family: var(--serif);
+  font-size: clamp(1rem, 4vw, 1.5rem);
+  font-variation-settings: "opsz" 72;
+  font-weight: inherit;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.board-slot .slot-points {
+  color: inherit;
+  font-size: clamp(0.75rem, 2vw, 1rem);
+  font-weight: inherit;
+}
+
+.board-slot.can-select {
+  border-color: var(--cell);
+  color: var(--foreground);
+  font-weight: 600;
+}
+
+.board-slot.can-select:hover,
+.board-slot.can-select:focus-visible {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.board-slot.is-resolved {
+  border-color: var(--line);
+  background: var(--background);
+  color: var(--secondary);
+  opacity: 0.8;
+  font-weight: 400;
+  cursor: not-allowed;
+}
+
+.round-end-card {
+  align-items: flex-start;
+}
+
+.round-end-card h2 {
+  margin: 0;
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  font-weight: 500;
+}
+
+.final-scores {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.final-scores li {
+  display: flex;
+  min-height: 3.25rem;
+  align-items: center;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--line);
+  color: var(--foreground);
+  font-size: 1rem;
+  font-weight: 500;
+}
+
+.final-scores li:first-child {
+  font-weight: 600;
+}
+
+.rank {
+  min-width: 2rem;
+  color: var(--secondary);
+  font-family: var(--serif);
+  font-weight: inherit;
+}
+
+.pts {
+  margin-left: auto;
+  color: var(--foreground);
+  font-weight: inherit;
+}
+
+@media (max-width: 600px) {
+  .board-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+
+  .score-name {
+    font-size: 0.875rem;
+  }
+
+  .score-value {
+    font-size: 1.25rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .score-entry {
+    padding-inline: var(--space-2);
+  }
+
+  .question-content-row {
+    gap: var(--space-2);
+  }
+
+  .metric-box {
+    width: 3.5rem;
+    min-height: 3rem;
+    font-size: 1.25rem;
+  }
+
+  .timer-box {
+    width: 2.75rem;
+    min-height: 2.25rem;
+    font-size: 0.875rem;
+  }
+
+  .answer-form {
+    flex-direction: column;
+  }
+
+  .answer-submit {
+    width: 100%;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ── Düz yön ── */
+.game-topbar { border-bottom: 2px solid var(--foreground); }
+.score-entry { border: 1px solid var(--line); background: var(--surface); }
+.question-card, .board-card, .round-end-card { border: 1px solid var(--line); background: var(--surface); }
+.definition-text { font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+.letter-box { border: 2px solid var(--foreground); background: var(--surface); color: var(--foreground); font-weight: 600; }
+.letter-box.is-open { background: #e6c85a; color: var(--foreground); animation: harf-ac 0.45s ease-out; }
+.letter-box.is-space { border-color: transparent; background: transparent; }
+.question-card.is-correct .letter-box:not(.is-space) { border-color: #1f6b45; background: #1f6b45; color: #fff; }
+.metric-box { border: 2px solid var(--foreground); }
+.timer-box { color: var(--foreground); }
+.board-grid { gap: 1px; background: var(--foreground); border: 1px solid var(--foreground); }
+.board-slot { border: 0; background: var(--cell); }
+.board-slot.is-resolved { background: #e3dcc8; color: #5a6259; opacity: 1; }
+.board-slot.can-select:hover, .board-slot.can-select:focus-visible { background: var(--accent); color: #fff; }
+
+/* ── Yerleşim B: tek sütun odak ── */
+.game-screen { width: min(100%, 48rem); }
+.score-bar { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0; }
+.score-entry { min-height: 0; flex-direction: row; align-items: baseline; justify-content: space-between; margin-left: -1px; padding: var(--space-2) var(--space-3); }
+.score-entry:first-child { margin-left: 0; }
+.definition-text { max-width: 24ch; font-size: clamp(1.75rem, 6vw, 2.75rem); }
+.question-card { padding-inline: 0; border: 0; background: transparent; }
+.question-content-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
+.question-side-info { display: flex; justify-content: flex-start; gap: var(--space-2); }
+.metric-box { width: auto; min-width: 4.5rem; min-height: 2.75rem; padding-inline: var(--space-2); font-size: 1.25rem; }
+.board-card { padding-inline: 0; border: 0; background: transparent; }
+@media (max-width: 600px) { .score-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .score-entry:nth-child(odd) { margin-left: 0; } }
+
+/* ── Sıcak kâğıt + hareket ── */
+@keyframes harf-ac { 0% { transform: rotateX(90deg); opacity: 0; } 60% { transform: rotateX(-8deg); opacity: 1; } 100% { transform: rotateX(0); } }
+@keyframes sira-nabiz { 0% { box-shadow: 0 0 0 0 rgba(31, 107, 69, 0.45); } 100% { box-shadow: 0 0 0 9px rgba(31, 107, 69, 0); } }
+.letter-row { perspective: 600px; }
+.score-entry.is-active { animation: sira-nabiz 1.8s ease-out infinite; }
+.board-slot.can-select { transition: transform 0.12s ease-out, background-color 0.12s linear, color 0.12s linear; }
+.board-slot.can-select:hover, .board-slot.can-select:focus-visible { transform: scale(1.07); position: relative; z-index: 1; }
+.question-card.is-correct .letter-box:not(.is-space) { animation: harf-ac 0.45s ease-out backwards; }
+.question-card.is-correct .letter-box:nth-child(2) { animation-delay: 0.06s; } .question-card.is-correct .letter-box:nth-child(3) { animation-delay: 0.12s; } .question-card.is-correct .letter-box:nth-child(4) { animation-delay: 0.18s; } .question-card.is-correct .letter-box:nth-child(5) { animation-delay: 0.24s; } .question-card.is-correct .letter-box:nth-child(n+6) { animation-delay: 0.3s; }
+
+/* ── Harf seçimi ↔ soru geçişi: aynı iskelet, yumuşak giriş ── */
+@keyframes sahne-gir { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+.board-card, .question-card, .round-end-card { min-height: 24rem; justify-content: flex-start; gap: var(--space-4); animation: sahne-gir 0.25s ease-out; }
+.board-card::before { content: "Bir harf seçilecek"; max-width: 24ch; color: var(--foreground); font-size: clamp(1.75rem, 6vw, 2.75rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
+.board-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.board-slot { aspect-ratio: auto; min-height: 4.25rem; }
+.board-slot .slot-letter { font-size: 1.5rem; }
+@media (min-width: 601px) { .board-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
+
+/* ── Boşlukları sıkılaştır ── */
+.game-screen { padding-block: var(--space-2) var(--space-3); gap: var(--space-3); }
+.game-topbar { padding-bottom: var(--space-1); }
+.definition-text { max-width: none; font-size: clamp(1.5rem, 4vw, 2.25rem); }
+.board-card::before { max-width: none; font-size: clamp(1.5rem, 4vw, 2.25rem); }
+.board-card, .question-card, .round-end-card { min-height: 0; gap: var(--space-3); padding-block: var(--space-2); }
+.question-content-row { gap: var(--space-2); }
+
+/* ── Sayfa iskeleti: tek hizalı sütun, içerik dikeyde ortada ── */
+.app-shell:has(.game-screen) { width: min(48rem, calc(100% - 2rem)); }
+.app-shell:has(.game-screen) .topbar { padding-block: var(--space-3); }
+.game-screen { flex: 1; width: 100%; margin: 0; padding-block: var(--space-4) var(--space-5); justify-content: center; gap: var(--space-4); }
+.game-topbar { padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
+.score-bar { margin-top: calc(var(--space-2) * -1); }
+.board-card, .question-card, .round-end-card { padding-block: 0; gap: var(--space-4); }
+.question-content-row { gap: var(--space-3); }
+.buzz-button, .answer-form { margin-top: var(--space-2); }
+.footer { margin-top: auto; }
+.app-shell:has(.game-screen) .footer { padding-block: var(--space-3); }
+
+/* Alt yazıdaki tekrar eden isim kaldırıldı */
+.footer { display: none; }
