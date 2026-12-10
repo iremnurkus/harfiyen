@@ -33,12 +33,32 @@ public sealed class SupabaseRest
             return;
         }
 
+        if (url.StartsWith("sb_", StringComparison.Ordinal) || url.StartsWith("eyJ", StringComparison.Ordinal))
+        {
+            logger.LogError(
+                "Supabase:Url alanına bir API anahtarı girilmiş gibi görünüyor. Url https://<proje-ref>.supabase.co, " +
+                "SecretKey sb_secret_... olmalı. Supabase kapalı: soru havuzu havuz.jsonl'dan okunacak, odalar yalnızca bellekte tutulacak.");
+            return;
+        }
+
+        var baseUri = NormalizeBaseUrl(url);
+        if (baseUri is null)
+        {
+            logger.LogError(
+                "Supabase:Url geçersiz ({Length} karakter, '{Preview}...'). https://<proje-ref>.supabase.co biçiminde olmalı. " +
+                "Supabase kapalı: soru havuzu havuz.jsonl'dan okunacak, odalar yalnızca bellekte tutulacak.",
+                url.Length,
+                url.Length > 12 ? url[..12] : url);
+            return;
+        }
+
         var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) };
         _http = new HttpClient(handler)
         {
-            BaseAddress = new Uri(url.TrimEnd('/') + "/rest/v1/"),
+            BaseAddress = new Uri(baseUri, "rest/v1/"),
             Timeout = TimeSpan.FromSeconds(15)
         };
+        logger.LogInformation("Supabase etkin: {Host}", baseUri.Host);
         // Yeni Supabase anahtarları (sb_secret_...) JWT değildir; yalnızca apikey başlığında gönderilir.
         _http.DefaultRequestHeaders.Add("apikey", key);
         _http.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
@@ -98,5 +118,46 @@ public sealed class SupabaseRest
     }
 
     private static string? FirstNonEmpty(params string?[] values) =>
-        values.FirstOrDefault(v => !string.IsNullOrWhiteSpace(v))?.Trim();
+        values
+            .Select(v => v?.Trim().Trim('"', '\'').Trim())
+            .FirstOrDefault(v => !string.IsNullOrEmpty(v));
+
+    /// <summary>
+    /// Elle girilen adresi düzeltir: boşluk/tırnak, eksik https://, sondaki /rest/v1 ve yalnızca proje ref'i
+    /// ("abcd1234") girilmesi durumlarını kabul eder. Geçerli değilse null döner.
+    /// </summary>
+    private static Uri? NormalizeBaseUrl(string raw)
+    {
+        var value = raw.Trim().Trim('"', '\'').Trim();
+        if (value.Length == 0 || value.Any(char.IsWhiteSpace))
+            return null;
+
+        if (!value.Contains("://", StringComparison.Ordinal))
+        {
+            value = value.Contains('.') ? "https://" + value : $"https://{value}.supabase.co";
+        }
+
+        value = value.TrimEnd('/');
+        if (value.EndsWith("/rest/v1", StringComparison.OrdinalIgnoreCase))
+            value = value[..^"/rest/v1".Length];
+
+        if (!Uri.TryCreate(value + "/", UriKind.Absolute, out var uri)
+            || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+            || string.IsNullOrEmpty(uri.Host))
+        {
+            return null;
+        }
+
+        // Panel adresi yapıştırıldıysa (supabase.com/dashboard/project/<ref>) proje adresine çevir
+        if (uri.Host.EndsWith("supabase.com", StringComparison.OrdinalIgnoreCase))
+        {
+            var segments = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            var index = Array.IndexOf(segments, "project");
+            return index >= 0 && index + 1 < segments.Length
+                ? new Uri($"https://{segments[index + 1]}.supabase.co/")
+                : null;
+        }
+
+        return new Uri(uri.GetLeftPart(UriPartial.Authority) + "/");
+    }
 }
