@@ -5,8 +5,7 @@ import {
   HubConnectionBuilder,
   HubConnectionState,
 } from "@microsoft/signalr";
-import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
-import LogoKarisik from "./LogoKarisik";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5079";
 const MEMBERSHIP_STORAGE_KEY = "harfiyen.room-membership";
@@ -290,6 +289,7 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
 
 export default function Home() {
   const [playerName, setPlayerName] = useState("");
+  const [joinPlayerName, setJoinPlayerName] = useState("");
   const [roomCode, setRoomCode] = useState("");
   const [membership, setMembership] = useState<RoomMembership | null>(null);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
@@ -311,88 +311,6 @@ export default function Home() {
     return () => clearTimeout(t);
   }, [notice]);
   const [answerInput, setAnswerInput] = useState("");
-
-  // Doğru cevapta harfler, bilen oyuncunun kartına uçar
-  const ucusAnahtari =
-    game?.phase === "QuestionResult" && game.lastResult?.isCorrect && game.lastResult.winnerPlayerName
-      ? `${game.round}-${game.questionIndex}-${game.lastResult.winnerPlayerName}`
-      : null;
-  const kazananAdi = game?.lastResult?.winnerPlayerName ?? null;
-  const kazanilanPuan = game?.lastResult?.earnedPoints ?? 0;
-  useEffect(() => {
-    if (!ucusAnahtari || !kazananAdi) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const ucanlar: HTMLElement[] = [];
-    const gizlenenler: HTMLElement[] = [];
-    const zamanlayici = window.setTimeout(() => {
-      const hedef = Array.from(document.querySelectorAll<HTMLElement>(".score-entry")).find(
-        (el) => el.dataset.oyuncu === kazananAdi,
-      );
-      const kutular = Array.from(
-        document.querySelectorAll<HTMLElement>(".question-card .letter-box:not(.is-space)"),
-      );
-      if (!hedef || kutular.length === 0) return;
-      const avatar = hedef.querySelector<HTMLElement>(".score-avatar") ?? hedef;
-      const h = avatar.getBoundingClientRect();
-      const hx = h.left + h.width / 2;
-      const hy = h.top + h.height / 2;
-      let bitti = 0;
-      kutular.forEach((kutu, i) => {
-        const r = kutu.getBoundingClientRect();
-        const kopya = kutu.cloneNode(true) as HTMLElement;
-        kopya.classList.add("ucan-harf");
-        Object.assign(kopya.style, {
-          left: `${r.left}px`,
-          top: `${r.top}px`,
-          width: `${r.width}px`,
-          height: `${r.height}px`,
-          fontSize: getComputedStyle(kutu).fontSize,
-          borderRadius: getComputedStyle(kutu).borderRadius,
-        });
-        document.body.appendChild(kopya);
-        ucanlar.push(kopya);
-        kutu.style.visibility = "hidden";
-        gizlenenler.push(kutu);
-        const dx = hx - (r.left + r.width / 2);
-        const dy = hy - (r.top + r.height / 2);
-        const yay = Math.min(-60, dy * 0.35) - 40;
-        const anim = kopya.animate(
-          [
-            { transform: "translate(0,0) scale(1) rotate(0deg)", opacity: 1 },
-            {
-              transform: `translate(${dx * 0.5}px, ${dy * 0.5 + yay}px) scale(0.9) rotate(${i % 2 ? 8 : -8}deg)`,
-              opacity: 1,
-              offset: 0.55,
-            },
-            { transform: `translate(${dx}px, ${dy}px) scale(0.35) rotate(0deg)`, opacity: 0.2 },
-          ],
-          { duration: 700, delay: i * 55, easing: "cubic-bezier(.45,0,.3,1)", fill: "forwards" },
-        );
-        anim.onfinish = () => {
-          kopya.remove();
-          bitti += 1;
-          if (bitti === 1) hedef.classList.add("is-kazandi");
-          if (bitti === kutular.length) {
-            const rozet = document.createElement("span");
-            rozet.className = "puan-rozet";
-            rozet.textContent = `+${kazanilanPuan}`;
-            hedef.appendChild(rozet);
-            ucanlar.push(rozet);
-            window.setTimeout(() => {
-              hedef.classList.remove("is-kazandi");
-              rozet.remove();
-            }, 1400);
-          }
-        };
-      });
-    }, 900);
-    return () => {
-      window.clearTimeout(zamanlayici);
-      ucanlar.forEach((el) => el.remove());
-      gizlenenler.forEach((el) => (el.style.visibility = ""));
-      document.querySelectorAll(".score-entry.is-kazandi").forEach((el) => el.classList.remove("is-kazandi"));
-    };
-  }, [ucusAnahtari, kazananAdi, kazanilanPuan]);
   const hubRef = useRef<HubConnection | null>(null);
 
   // ─── Oturum geri yükleme ───────────────────────────────────────────────────
@@ -567,10 +485,9 @@ export default function Home() {
     setIsSubmitting(true);
     setErrorMessage("");
 
-    const nameToUse = playerName.trim();
+    const nameToUse = joinPlayerName.trim() || playerName.trim();
     if (!nameToUse) {
       setErrorMessage("Odaya katılmak için önce oyuncu adını gir.");
-      document.getElementById("create-player-name")?.focus();
       setIsSubmitting(false);
       return;
     }
@@ -812,11 +729,7 @@ export default function Home() {
                 key={s.playerId}
                 className={`score-entry ${s.playerId === membership?.playerId ? "is-me" : ""} ${s.playerId === game.activePlayerId ? "is-active" : ""}`}
                 aria-current={s.playerId === game.activePlayerId ? "true" : undefined}
-                data-oyuncu={s.playerName}
               >
-                <span className="score-avatar" aria-hidden="true">
-                  {s.playerName.replace(/^Bot\s+/i, "").slice(0, 1).toLocaleUpperCase("tr-TR")}
-                </span>
                 <span className="score-name">{s.playerName}</span>
                 <span className="score-value">{s.score}</span>
               </div>
@@ -899,23 +812,17 @@ export default function Home() {
           ) : (
             <div
               className={`question-card ${game.phase === "QuestionResult" && game.lastResult?.isCorrect ? "is-correct" : ""}`}
-              data-soru={game.questionIndex + 1}
             >
               {/* Tanım */}
               <div className="question-definition">
-                <p
-                  className={`definition-text ${(game.question?.definition.length ?? 0) > 90 ? "is-long" : (game.question?.definition.length ?? 0) > 55 ? "is-medium" : ""}`}
-                >
+                <p className="definition-text">
                   {game.question?.definition ?? "Yükleniyor…"}
                 </p>
               </div>
 
               {/* Harfler */}
               <div className="question-content-row">
-                <div
-                  className={`letter-row ${(game.question?.letters.length ?? 0) > 10 ? "is-many" : ""}`}
-                  aria-label="Cevap harfleri"
-                >
+                <div className="letter-row" aria-label="Cevap harfleri">
                   {game.question?.letters.map((letter, i) => {
                     const isSpace = letter === " ";
                     return (
@@ -930,25 +837,22 @@ export default function Home() {
                 </div>
                 <div className="question-side-info">
                   <div
-                    className={`metric-box timer-box ${game.secondsLeft <= 10 ? "is-low" : ""}`}
-                    style={{ "--kalan": Math.min(1, game.secondsLeft / 60) } as CSSProperties}
+                    className="metric-box timer-box"
                     role="timer"
                     aria-label={`Kelime için kalan süre: ${game.secondsLeft} saniye`}
                   >
-                    {game.secondsLeft}
+                    {game.secondsLeft}s
                   </div>
                   <div
                     className="metric-box points-box"
                     aria-label={`${selectedQuestionPoints} puan`}
                   >
-                    {selectedQuestionPoints}
-                    <small>puan</small>
+                    {selectedQuestionPoints} P
                   </div>
                 </div>
               </div>
 
-              {/* Buton: cevap formu veya butona bas (yeri hep ayrılı, kart boyu sabit) */}
-              <div className="answer-area">
+              {/* Buton: cevap formu veya butona bas */}
               {canAnswer ? (
                 <form
                   className="answer-form"
@@ -983,7 +887,6 @@ export default function Home() {
                   Butona bas
                 </button>
               ) : null}
-              </div>
             </div>
           )}
 
@@ -1125,14 +1028,9 @@ export default function Home() {
               <>
                 <div className="panel-heading">
                   <div>
-                    <h2 id="room-panel-title">
-                      Dört kişi, tek kelime, <em>büyük kapışma!</em>
-                    </h2>
-                    <p className="panel-lead">
-                      Tanımı oku, butona ilk sen bas, harfler açılmadan kelimeyi kap. Oda kur ya da kodla katıl.
-                    </p>
+                    <h2 id="room-panel-title">Tanımı oku, kelimeyi bul.</h2>
+                    <p className="panel-lead">Dört kişilik kelime ve tanım yarışması. Oda kur ya da kodla katıl.</p>
                   </div>
-                  <LogoKarisik />
                 </div>
 
                 <form className="room-form" onSubmit={handleCreateRoom}>
@@ -1161,6 +1059,16 @@ export default function Home() {
                 </div>
 
                 <form className="join-form" onSubmit={handleJoinRoom}>
+                  <label htmlFor="join-player-name">Adın</label>
+                  <input
+                    autoComplete="nickname"
+                    id="join-player-name"
+                    maxLength={20}
+                    onChange={(event) => setJoinPlayerName(event.target.value)}
+                    placeholder="Adını yaz"
+                    required
+                    value={joinPlayerName}
+                  />
                   <label htmlFor="join-room-code">Oda kodun varsa katıl</label>
                   <div className="join-controls">
                     <input
