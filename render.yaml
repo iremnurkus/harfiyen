@@ -1,0 +1,19 @@
+# Render Blueprint: Harfiyen API (.NET 11, Docker)
+# Render panelinde New > Blueprint ile bu depoyu seç; aşağıdaki "sync: false" değerleri senden istenir.
+services:
+  - type: web
+    name: harfiyen-api
+    runtime: docker
+    dockerfilePath: ./api/Dockerfile
+    dockerContext: .
+    plan: free
+    region: frankfurt
+    healthCheckPath: /health
+    envVars:
+      - key: Supabase__Url
+        sync: false
+      - key: Supabase__SecretKey
+        sync: false
+      # Vercel'deki web adresi, virgülle birden fazla yazılabilir (ör. https://harfiyen-oyun.vercel.app)
+      - key: CORS_ORIGINS
+        sync: false

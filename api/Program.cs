@@ -4,6 +4,13 @@ using Harfiyen.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Render (ve benzeri barındırma servisleri) dinlenecek portu PORT ortam değişkeniyle verir.
+var port = Environment.GetEnvironmentVariable("PORT");
+if (!string.IsNullOrWhiteSpace(port))
+{
+    builder.WebHost.UseUrls($"http://0.0.0.0:{port}");
+}
+
 builder.Services.AddControllers()
     .AddJsonOptions(options =>
     {
@@ -23,8 +30,14 @@ builder.Services.AddSingleton<RoomRegistry>();
 builder.Services.AddHostedService<RoomPersistenceService>();
 builder.Services.AddHostedService<QuestionPoolRefreshService>();
 
-var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>()
-    ?? ["http://localhost:3000"];
+// İzinli adresler: appsettings'teki Cors:Origins + CORS_ORIGINS ortam değişkeni (virgülle ayrılmış).
+var allowedOrigins = (builder.Configuration.GetSection("Cors:Origins").Get<string[]>()
+        ?? ["http://localhost:3000"])
+    .Concat((builder.Configuration["CORS_ORIGINS"] ?? "")
+        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+    .Select(origin => origin.TrimEnd('/'))
+    .Distinct(StringComparer.OrdinalIgnoreCase)
+    .ToArray();
 
 builder.Services.AddCors(options =>
 {
@@ -42,7 +55,11 @@ if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 }
 
-app.UseHttpsRedirection();
+// Render'da HTTPS önündeki vekil sunucuda sonlanır; uygulama içinde yönlendirme gerekmez.
+if (string.IsNullOrWhiteSpace(port))
+{
+    app.UseHttpsRedirection();
+}
 app.UseCors("Frontend");
 app.MapControllers();
 app.MapHub<GameHub>("/hubs/game");

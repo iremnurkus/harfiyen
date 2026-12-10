@@ -1,0 +1,16 @@
+**/.git
+**/.venv
+**/.venv-1
+**/bin
+**/obj
+**/node_modules
+**/.next
+**/.env
+**/.env.*
+web/
+supabase/
+api/soru-ajani/
+*.bak
+*.py
+havuz_aday*.jsonl
+havuz_eski*.jsonl
