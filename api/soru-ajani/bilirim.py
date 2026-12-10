@@ -3,7 +3,9 @@
 Ben Bilirim: oynatma listesinden otomatik soru-cevap çıkarıcı (v2)
 
 Kurulum (varsayılan mod ücretsiz, yapay zeka ve API anahtarı gerektirmez):
-    pip install yt-dlp youtube-transcript-api
+    pip install yt-dlp youtube-transcript-api "psycopg[binary]"
+    Veritabanı Supabase'dedir: depo kökündeki .env dosyasına HARFIYEN_DATABASE_URL=postgresql://... ekle
+    (tablolar: harfiyen_bilirim_videolar, harfiyen_bilirim_sorular, harfiyen_sorular).
 
 Tek komutla tüm süreç (liste -> transkript -> kurallarla soru çıkarma -> CSV):
     python bilirim.py otomatik "https://www.youtube.com/playlist?list=PLFHwze3b-3Ls" --limit 5
@@ -29,13 +31,28 @@ import json
 import os
 import random
 import re
-import shutil
-import sqlite3
 import sys
 import tempfile
 import time
 
-DB_YOLU = os.environ.get("BILIRIM_DB", "bilirim_sorular.db")
+
+# Supabase bağlantısı depo kökündeki harfiyen_db.py'den gelir (HARFIYEN_DATABASE_URL).
+def _harfiyen_db_yukle():
+    d = os.path.dirname(os.path.abspath(__file__))
+    for _ in range(5):
+        if os.path.exists(os.path.join(d, "harfiyen_db.py")):
+            if d not in sys.path:
+                sys.path.insert(0, d)
+            import harfiyen_db
+            return harfiyen_db
+        d = os.path.dirname(d)
+    sys.exit("harfiyen_db.py bulunamadı (Harfiyen depo kökünde olmalı).")
+
+
+hdb = _harfiyen_db_yukle()
+VIDEOLAR = hdb.BILIRIM_VIDEOLAR   # harfiyen_bilirim_videolar
+SORULAR = hdb.BILIRIM_SORULAR     # harfiyen_bilirim_sorular
+HAVUZ = hdb.SORULAR               # harfiyen_sorular (oyunun soru havuzu)
 CACHE_KLASORU = "transkriptler"
 MODEL = os.environ.get("BILIRIM_MODEL", "claude-sonnet-5-5")
 # Ücretsiz mod: BILIRIM_SAGLAYICI=ollama  (model yerel bilgisayarda çalışır, API anahtarı gerekmez)
@@ -85,19 +102,8 @@ def norm(s):
 
 # ------------------------------------------------------------------------ veritabanı
 def db_ac():
-    con = sqlite3.connect(DB_YOLU)
-    con.execute(
-        """CREATE TABLE IF NOT EXISTS videolar (
-            video_id TEXT PRIMARY KEY, baslik TEXT, islendi INTEGER DEFAULT 0)"""
-    )
-    con.execute(
-        """CREATE TABLE IF NOT EXISTS sorular (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            video_id TEXT, soru TEXT, cevap TEXT, kategori TEXT, puan INTEGER,
-            guven TEXT DEFAULT 'yuksek', soru_norm TEXT UNIQUE)"""
-    )
-    con.commit()
-    return con
+    """Supabase'e bağlanır. Tablolar supabase/migrations içindeki migration ile oluşturulur."""
+    return hdb.baglan()
 
 
 def soru_ekle(con, video_id, s):
@@ -108,12 +114,12 @@ def soru_ekle(con, video_id, s):
     except (TypeError, ValueError):
         puan = None
     guven = "dusuk" if s.get("guven") == "dusuk" else "yuksek"
-    cur = con.execute(
-        "INSERT OR IGNORE INTO sorular(video_id, soru, cevap, kategori, puan, guven, soru_norm) "
-        "VALUES (?,?,?,?,?,?,?)",
+    satir = con.execute(
+        f"INSERT INTO {SORULAR}(video_id, soru, cevap, kategori, puan, guven, soru_norm) "
+        "VALUES (%s,%s,%s,%s,%s,%s,%s) ON CONFLICT (soru_norm) DO NOTHING RETURNING id",
         (video_id, soru, cevap, s.get("kategori") or "Diğer", puan, guven, norm(soru)),
-    )
-    return cur.lastrowid if cur.rowcount else None
+    ).fetchone()
+    return satir[0] if satir else None
 
 
 # ----------------------------------------------------------- playlist ve transkript
@@ -294,16 +300,16 @@ def dogrula(con, idler):
     for i in range(0, len(idler), 25):
         grup = idler[i : i + 25]
         satirlar = con.execute(
-            f"SELECT id, soru, cevap FROM sorular WHERE id IN ({','.join('?' * len(grup))})", grup
+            f"SELECT id, soru, cevap FROM {SORULAR} WHERE id = ANY(%s)", (list(grup),)
         ).fetchall()
         liste = "\n".join(f"{r[0]} | {r[1]} | {r[2]}" for r in satirlar)
         for k in json_ayikla(llm(DOGRULAMA_PROMPTU.replace("__LISTE__", liste))):
             if not isinstance(k, dict) or "id" not in k:
                 continue
             if k.get("durum") == "duzelt" and k.get("cevap"):
-                con.execute("UPDATE sorular SET cevap=? WHERE id=?", (k["cevap"].strip(), k["id"]))
+                con.execute(f"UPDATE {SORULAR} SET cevap=%s WHERE id=%s", (k["cevap"].strip(), k["id"]))
             elif k.get("durum") == "supheli":
-                con.execute("UPDATE sorular SET guven='dusuk' WHERE id=?", (k["id"],))
+                con.execute(f"UPDATE {SORULAR} SET guven='dusuk' WHERE id=%s", (k["id"],))
         con.commit()
 
 
@@ -426,13 +432,14 @@ def noktalamali_mi(metin):
 # ---------------------------------------------------------------------- iş akışı
 def metni_isle(con, video_id, baslik, metin, dogrula_et=True):
     """Bir transkriptten soruları çıkarıp kaydeder. Eklenen soru sayısını döndürür."""
-    con.execute("INSERT OR IGNORE INTO videolar(video_id, baslik) VALUES (?,?)", (video_id, baslik))
+    con.execute(f"INSERT INTO {VIDEOLAR}(video_id, baslik) VALUES (%s,%s) ON CONFLICT (video_id) DO NOTHING",
+                (video_id, baslik))
     yeni, hata = [], False
     dogrula_et = dogrula_et and SAGLAYICI == "anthropic"  # kural/ollama modunda ikinci doğrulama yok
     if SAGLAYICI == "kural" and not noktalamali_mi(metin):
         print("  noktalamasız otomatik altyazı: kural modu bunda güvenilir değil, atlandı "
               "(BILIRIM_SAGLAYICI=ollama veya anthropic ile işlenebilir)")
-        con.execute("UPDATE videolar SET islendi=2 WHERE video_id=?", (video_id,))
+        con.execute(f"UPDATE {VIDEOLAR} SET islendi=2 WHERE video_id=%s", (video_id,))
         con.commit()
         return 0
     if SAGLAYICI == "kural":
@@ -456,7 +463,7 @@ def metni_isle(con, video_id, baslik, metin, dogrula_et=True):
         except Exception as e:
             print(f"  doğrulama atlandı: {type(e).__name__}: {e}")
     if not hata:  # tüm parçalar başarılıysa video tamamlandı sayılır
-        con.execute("UPDATE videolar SET islendi=1 WHERE video_id=?", (video_id,))
+        con.execute(f"UPDATE {VIDEOLAR} SET islendi=1 WHERE video_id=%s", (video_id,))
         con.commit()
     return len(yeni)
 
@@ -465,7 +472,7 @@ def disa_aktar(yol):
     con = db_ac()
     satirlar = con.execute(
         "SELECT v.baslik, s.kategori, s.puan, s.soru, s.cevap, s.guven "
-        "FROM sorular s LEFT JOIN videolar v USING(video_id) ORDER BY s.id"
+        f"FROM {SORULAR} s LEFT JOIN {VIDEOLAR} v USING(video_id) ORDER BY s.id"
     ).fetchall()
     with open(yol, "w", newline="", encoding="utf-8-sig") as f:  # utf-8-sig: Excel Türkçe karakterleri doğru açar
         w = csv.writer(f)
@@ -487,19 +494,19 @@ def temizle_db():
     """Otomatik düzeltmeler: boşluk/büyük harf, bozuk kayıtları ele, görsel gerektirenleri işaretle."""
     con = db_ac()
     sil = gorsel = duzeltilen = 0
-    for sid, soru, cevap, guven in con.execute("SELECT id, soru, cevap, guven FROM sorular").fetchall():
+    for sid, soru, cevap, guven in con.execute(f"SELECT id, soru, cevap, guven FROM {SORULAR}").fetchall():
         soru_t, cevap_t = soru.replace(">>", " "), cevap.replace(">>", " ")  # eski kayıtlardaki konuşmacı işareti
         s = tr_ilk_buyuk(re.sub(r"\s+", " ", soru_t).strip())
         c = tr_ilk_buyuk(re.sub(r"\s+", " ", cevap_t).strip(" .,;:"))
         if not c or len(s) < 20 or len(s) > 400 or len(c) > 60:
-            con.execute("DELETE FROM sorular WHERE id=?", (sid,))
+            con.execute(f"DELETE FROM {SORULAR} WHERE id=%s", (sid,))
             sil += 1
             continue
         if (s, c) != (soru, cevap):
-            con.execute("UPDATE sorular SET soru=?, cevap=? WHERE id=?", (s, c, sid))
+            con.execute(f"UPDATE {SORULAR} SET soru=%s, cevap=%s WHERE id=%s", (s, c, sid))
             duzeltilen += 1
         if GORSEL_RE.search(s) and guven != "onayli":
-            con.execute("UPDATE sorular SET guven='gorsel' WHERE id=?", (sid,))
+            con.execute(f"UPDATE {SORULAR} SET guven='gorsel' WHERE id=%s", (sid,))
             gorsel += 1
     con.commit()
     print(f"Temizlik: {duzeltilen} düzeltildi, {sil} bozuk kayıt silindi, {gorsel} görsel/sesli soru dışarıda bırakıldı.")
@@ -508,7 +515,7 @@ def temizle_db():
 def incele():
     """⚠ işaretli (şüpheli) soruları tek tek gözden geçirip onayla / düzelt / sil."""
     con = db_ac()
-    liste = con.execute("SELECT id, soru, cevap, kategori FROM sorular WHERE guven='dusuk' ORDER BY id").fetchall()
+    liste = con.execute(f"SELECT id, soru, cevap, kategori FROM {SORULAR} WHERE guven='dusuk' ORDER BY id").fetchall()
     if not liste:
         print("İncelenecek şüpheli soru yok.")
         return
@@ -519,13 +526,13 @@ def incele():
         if k == "q":
             break
         if k == "s":
-            con.execute("DELETE FROM sorular WHERE id=?", (sid,))
+            con.execute(f"DELETE FROM {SORULAR} WHERE id=%s", (sid,))
         else:
             if k == "d":
                 yeni_s = input("  Yeni soru (boş = aynı): ").strip() or soru
                 yeni_c = input("  Yeni cevap (boş = aynı): ").strip() or cevap
-                con.execute("UPDATE sorular SET soru=?, cevap=? WHERE id=?", (yeni_s, yeni_c, sid))
-            con.execute("UPDATE sorular SET guven='onayli' WHERE id=?", (sid,))
+                con.execute(f"UPDATE {SORULAR} SET soru=%s, cevap=%s WHERE id=%s", (yeni_s, yeni_c, sid))
+            con.execute(f"UPDATE {SORULAR} SET guven='onayli' WHERE id=%s", (sid,))
         con.commit()
     print("İnceleme bitti. 'hazirla' komutuyla quiz sayfasını yenile.")
 
@@ -615,7 +622,7 @@ def quiz_sayfasi(yol="quiz.html"):
     veri = [
         {"s": s, "c": c, "k": k or "Diğer", "p": p, "d": 1 if g == "dusuk" else 0}
         for s, c, k, p, g in con.execute(
-            "SELECT soru, cevap, kategori, puan, guven FROM sorular WHERE guven IN ('yuksek','onayli','dusuk') ORDER BY id"
+            f"SELECT soru, cevap, kategori, puan, guven FROM {SORULAR} WHERE guven IN ('yuksek','onayli','dusuk') ORDER BY id"
         )
     ]
     js = json.dumps(veri, ensure_ascii=False).replace("</", "<\\/")
@@ -627,8 +634,8 @@ def quiz_sayfasi(yol="quiz.html"):
 # ------------------------------------------------------------ Harfiyen soru havuzu entegrasyonu
 # Harfiyen: 24 harflik pano. Her kutunun cevabında o harf geçer. Tur 1: 4-8 harf (40-80 puan),
 # tur 2: 9-15 harf (90-150 puan). Puan = harf sayısı x 10 (QuestionBank.cs hesaplar).
-# DİKKAT: QuestionBank.cs havuz.jsonl'daki HER satırı yükler ("durum" alanına bakmaz), bu yüzden
-# otomatik çıkarılan sorular önce havuz_aday.jsonl'a yazılır, onaylananlar havuz.jsonl'a geçer.
+# Havuz Supabase'deki harfiyen_sorular tablosundadır. Oyun yalnızca durum='onaylandi' olanları yükler;
+# otomatik çıkarılan sorular önce 'aday' olarak yazılır, harfiyen-onayla ile oyuna geçer.
 HARFIYEN_HARFLER = list("ABCÇDEFGHİKLMNOPRSŞTUÜYZ")
 HARF_KUMESI = set("ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ ")
 TUR_ARALIK = {1: (4, 8), 2: (9, 15)}
@@ -636,41 +643,6 @@ TUR_ARALIK = {1: (4, 8), 2: (9, 15)}
 
 def tr_buyuk(s):
     return s.replace("i", "İ").replace("ı", "I").upper()
-
-
-def havuz_yolu(acik=None):
-    """havuz.jsonl yolu: --havuz, SORU_HAVUZ ortam değişkeni veya betikten yukarı doğru arama."""
-    if acik:
-        return os.path.abspath(acik)
-    if os.environ.get("SORU_HAVUZ"):
-        return os.path.abspath(os.environ["SORU_HAVUZ"])
-    d = os.path.dirname(os.path.abspath(__file__))
-    for _ in range(5):
-        aday = os.path.join(d, "havuz.jsonl")
-        if os.path.exists(aday):
-            return aday
-        d = os.path.dirname(d)
-    return None
-
-
-def jsonl_oku(yol):
-    if not os.path.exists(yol):
-        return []
-    with open(yol, encoding="utf-8-sig") as f:
-        return [json.loads(s) for s in f if s.strip()]
-
-
-def jsonl_yaz(yol, kayitlar, ekle=True):
-    onceki_satir_sonu = True
-    if ekle and os.path.exists(yol) and os.path.getsize(yol) > 0:
-        with open(yol, "rb") as f:
-            f.seek(-1, os.SEEK_END)
-            onceki_satir_sonu = f.read(1) == b"\n"
-    with open(yol, "a" if ekle else "w", encoding="utf-8", newline="\n") as f:
-        if not onceki_satir_sonu:
-            f.write("\n")
-        for k in kayitlar:
-            f.write(json.dumps(k, ensure_ascii=False) + "\n")
 
 
 def harfiyen_kaydi(soru, cevap, kategori="", guven="yuksek"):
@@ -717,21 +689,15 @@ def kapsama_raporu(kayitlar):
               f"{min(sayilar.values())} | az olanlar (<3): {' '.join(az) or 'yok'}")
 
 
-def harfiyen_aktar(havuz=None, dogrudan=False, sessiz=False):
-    """Ben Bilirim sorularını Harfiyen havuz biçimine çevirir; varsayılan olarak havuz_aday.jsonl'a yazar."""
-    yol = havuz_yolu(havuz)
-    if not yol:
-        if not sessiz:
-            print("havuz.jsonl bulunamadı. --havuz D:\\...\\havuz.jsonl ile yolu ver (ya da SORU_HAVUZ ortam değişkeni).")
-        return
-    aday_yol = os.path.join(os.path.dirname(yol), "havuz_aday.jsonl")
-    havuz_kayitlari = jsonl_oku(yol)
-    gorulen = {norm(k["cevap"]) for k in havuz_kayitlari} | {norm(k["cevap"]) for k in jsonl_oku(aday_yol)}
+def harfiyen_aktar(dogrudan=False, sessiz=False):
+    """Ben Bilirim sorularını Harfiyen havuz biçimine çevirip Supabase'deki harfiyen_sorular'a yazar.
+    Varsayılan: hepsi 'aday' olarak girer. dogrudan=True: güveni yüksek olanlar 'onaylandi' (oyuna girer)."""
+    con = db_ac()
+    gorulen = {norm(c) for c in hdb.havuz_cevaplari(con)}  # reddedilenler de: tekrar önerilmesin
 
     yeni, red = [], collections.Counter()
-    con = db_ac()
     for soru, cevap, kat, guven in con.execute(
-        "SELECT soru, cevap, kategori, guven FROM sorular WHERE guven != 'gorsel' ORDER BY id"
+        f"SELECT soru, cevap, kategori, guven FROM {SORULAR} WHERE guven != 'gorsel' ORDER BY id"
     ):
         kayit, neden = harfiyen_kaydi(soru, cevap, kat, guven)
         if not kayit:
@@ -743,17 +709,15 @@ def harfiyen_aktar(havuz=None, dogrudan=False, sessiz=False):
             yeni.append(kayit)
 
     if dogrudan:  # yalnızca güveni yüksek olanlar doğrudan oyuna girer, şüphelileri adaya bırak
-        dogru = [k for k in yeni if k["guven"] != "dusuk"]
+        dogru = [{**k, "durum": "onaylandi"} for k in yeni if k["guven"] != "dusuk"]
         bekleyen = [k for k in yeni if k["guven"] == "dusuk"]
-        if dogru:
-            shutil.copy(yol, yol + ".bak")
-            jsonl_yaz(yol, [{**{a: v for a, v in k.items() if a != "guven"}, "durum": "onaylandi"} for k in dogru])
-        jsonl_yaz(aday_yol, bekleyen)
-        print(f"Harfiyen: {len(dogru)} soru doğrudan havuza eklendi (yedek: havuz.jsonl.bak), {len(bekleyen)} şüpheli soru adaylara kaldı.")
-        havuz_kayitlari += dogru
+        hdb.havuza_ekle(con, dogru + bekleyen)
+        con.commit()
+        print(f"Harfiyen: {len(dogru)} soru doğrudan havuza eklendi, {len(bekleyen)} şüpheli soru adaylara kaldı.")
     else:
-        jsonl_yaz(aday_yol, yeni)
-        print(f"Harfiyen: {len(yeni)} yeni aday -> {aday_yol}")
+        hdb.havuza_ekle(con, yeni)
+        con.commit()
+        print(f"Harfiyen: {len(yeni)} yeni aday Supabase'e ({HAVUZ}) yazıldı.")
         print("  İncelemek için: python bilirim.py harfiyen-onayla")
     if not sessiz or yeni:
         t1 = sum(k["tur"] == 1 for k in yeni)
@@ -763,30 +727,29 @@ def harfiyen_aktar(havuz=None, dogrudan=False, sessiz=False):
             for neden, n in red.most_common():
                 print(f"    {n:4}  {neden}")
         print("  Havuz kapsaması (onaylı + aday):")
-        kapsama_raporu(havuz_kayitlari + jsonl_oku(aday_yol))
+        kapsama_raporu(hdb.havuz_kayitlari(con, ("onaylandi", "aday")))
 
 
-def harfiyen_onayla(havuz=None):
-    """havuz_aday.jsonl'daki soruları tek tek onayla -> havuz.jsonl'a geçer."""
-    yol = havuz_yolu(havuz)
-    if not yol:
-        sys.exit("havuz.jsonl bulunamadı. --havuz ile yolu ver.")
-    aday_yol = os.path.join(os.path.dirname(yol), "havuz_aday.jsonl")
-    adaylar = jsonl_oku(aday_yol)
+def harfiyen_onayla():
+    """Supabase'deki aday soruları tek tek onayla -> oyuna girer (durum = onaylandi)."""
+    con = db_ac()
+    adaylar = hdb.havuz_kayitlari(con, ("aday",))
     if not adaylar:
         print("Onay bekleyen aday yok.")
         return
     print(f"{len(adaylar)} aday var.  Enter = onayla,  d = düzelt,  r = reddet,  q = çık\n")
-    onaylanan, kalan = [], []
+    onaylanan = reddedilen = 0
     for i, k in enumerate(adaylar):
         print(f"[{i + 1}/{len(adaylar)}] Tur {k['tur']} · {k['harf_sayisi']} harf · {k['puan']} puan"
               + ("  ⚠ doğrulanmadı" if k.get("guven") == "dusuk" else ""))
         print(f"  Tanım: {k['tanim']}\n  Cevap: {k['cevap']}")
         girdi = input("  > ").strip().lower()
         if girdi == "q":
-            kalan += adaylar[i:]
             break
         if girdi == "r":
+            con.execute(f"UPDATE {HAVUZ} SET durum='reddedildi' WHERE id=%s", (k["id"],))
+            con.commit()
+            reddedilen += 1
             continue
         if girdi == "d":
             yeni_t = input("  Yeni tanım (boş = aynı): ").strip() or k["tanim"]
@@ -794,22 +757,30 @@ def harfiyen_onayla(havuz=None):
             kayit, neden = harfiyen_kaydi(yeni_t, yeni_c, k["kategori"], "onayli")
             if not kayit:
                 print(f"  Düzeltilen kayıt Harfiyen kurallarına uymuyor ({neden}), aday olarak kaldı.")
-                kalan.append(k)
                 continue
-            k = kayit
-        onaylanan.append({**{a: v for a, v in k.items() if a != "guven"}, "durum": "onaylandi"})
-    if onaylanan:
-        shutil.copy(yol, yol + ".bak")
-        jsonl_yaz(yol, onaylanan)
-    jsonl_yaz(aday_yol, kalan, ekle=False)
-    print(f"\n{len(onaylanan)} soru havuza eklendi, {len(kalan)} aday beklemede.")
+            if kayit["cevap"] != k["cevap"] and con.execute(
+                f"SELECT 1 FROM {HAVUZ} WHERE cevap=%s", (kayit["cevap"],)
+            ).fetchone():
+                print("  Bu cevap havuzda zaten var, aday olarak kaldı.")
+                continue
+            alanlar = [a for a in hdb.HAVUZ_ALANLARI if a not in ("durum", "kaynak")]
+            con.execute(
+                f"UPDATE {HAVUZ} SET {', '.join(a + '=%s' for a in alanlar)}, durum='onaylandi' WHERE id=%s",
+                [kayit.get(a) for a in alanlar] + [k["id"]],
+            )
+        else:
+            con.execute(f"UPDATE {HAVUZ} SET durum='onaylandi' WHERE id=%s", (k["id"],))
+        con.commit()
+        onaylanan += 1
+    kalan = len(adaylar) - onaylanan - reddedilen
+    print(f"\n{onaylanan} soru havuza eklendi, {reddedilen} reddedildi, {kalan} aday beklemede.")
 
 
 def hazirla(csv_yolu="sorular.csv", html_yolu="quiz.html", dogrudan=False):
     temizle_db()
     disa_aktar(csv_yolu)
     quiz_sayfasi(html_yolu)
-    harfiyen_aktar(sessiz=True, dogrudan=dogrudan)  # havuz.jsonl bulunursa adayları da hazırlar (dogrudan: güvenliler havuza girer)
+    harfiyen_aktar(sessiz=True, dogrudan=dogrudan)  # Harfiyen adaylarını Supabase'e yazar (dogrudan: güvenliler havuza girer)
 
 
 def otomatik(url, limit=None, dogrula_et=True, csv_yolu="sorular.csv", dogrudan=False):
@@ -817,12 +788,12 @@ def otomatik(url, limit=None, dogrula_et=True, csv_yolu="sorular.csv", dogrudan=
     videolar = playlist_videolari(url)
     if not videolar:
         sys.exit("Listede video bulunamadı. Bağlantının tam ve herkese açık olduğundan emin ol.")
-    bitmis = {r[0] for r in con.execute("SELECT video_id FROM videolar WHERE islendi=1")}
+    bitmis = {r[0] for r in con.execute(f"SELECT video_id FROM {VIDEOLAR} WHERE islendi=1")}
     print(f"{len(videolar)} video bulundu, {len(bitmis & {v for v, _ in videolar})} tanesi daha önce işlenmiş.")
 
     basarisiz, denenen, art_arda_hata = [], 0, 0
     for vid, baslik in videolar:
-        satir = con.execute("SELECT islendi FROM videolar WHERE video_id=?", (vid,)).fetchone()
+        satir = con.execute(f"SELECT islendi FROM {VIDEOLAR} WHERE video_id=%s", (vid,)).fetchone()
         if satir and (satir[0] == 1 or (satir[0] == 2 and SAGLAYICI == "kural")):
             continue  # tamamlanmış (2 = noktalamasız altyazı: sadece kural modunda atlanır)
         if limit and denenen >= limit:
@@ -866,9 +837,9 @@ def dosya(yol, baslik=None, dogrudan=False):
 # ------------------------------------------------------------------ kullanım komutları
 def sor(adet, kategori=None):
     con = db_ac()
-    sql, arg = "SELECT soru, cevap, kategori, guven FROM sorular", ()
+    sql, arg = f"SELECT soru, cevap, kategori, guven FROM {SORULAR}", ()
     if kategori:
-        sql, arg = sql + " WHERE kategori LIKE ?", (f"%{kategori}%",)
+        sql, arg = sql + " WHERE kategori ILIKE %s", (f"%{kategori}%",)
     satirlar = con.execute(sql, arg).fetchall()
     if not satirlar:
         sys.exit("Soru bulunamadı. Önce 'otomatik' veya 'dosya' komutunu çalıştır.")
@@ -887,19 +858,19 @@ def ara(kelime):
     con = db_ac()
     k = f"%{kelime}%"
     for soru, cevap, kat in con.execute(
-        "SELECT soru, cevap, kategori FROM sorular WHERE soru LIKE ? OR cevap LIKE ?", (k, k)
+        f"SELECT soru, cevap, kategori FROM {SORULAR} WHERE soru ILIKE %s OR cevap ILIKE %s", (k, k)
     ):
         print(f"({kat}) {soru}\n   -> {cevap}\n")
 
 
 def istatistik():
     con = db_ac()
-    v = con.execute("SELECT COUNT(*), SUM(islendi) FROM videolar").fetchone()
+    v = con.execute(f"SELECT COUNT(*), SUM(islendi) FROM {VIDEOLAR}").fetchone()
     print(f"Videolar: {v[0]} (tamamlanan: {v[1] or 0})")
-    print(f"Toplam soru: {con.execute('SELECT COUNT(*) FROM sorular').fetchone()[0]}")
-    supheli = con.execute("SELECT COUNT(*) FROM sorular WHERE guven = 'dusuk'").fetchone()[0]
+    print(f"Toplam soru: {con.execute(f'SELECT COUNT(*) FROM {SORULAR}').fetchone()[0]}")
+    supheli = con.execute(f"SELECT COUNT(*) FROM {SORULAR} WHERE guven = 'dusuk'").fetchone()[0]
     print(f"Doğrulanamayan (⚠): {supheli}")
-    for kat, n in con.execute("SELECT kategori, COUNT(*) FROM sorular GROUP BY kategori ORDER BY 2 DESC"):
+    for kat, n in con.execute(f"SELECT kategori, COUNT(*) FROM {SORULAR} GROUP BY kategori ORDER BY 2 DESC"):
         print(f"  {kat}: {n}")
 
 
@@ -912,12 +883,12 @@ def main():
     a.add_argument("--limit", type=int)
     a.add_argument("--dogrulama-yok", action="store_true", help="ikinci doğrulama çağrısını atla (Ollama modunda zaten kapalı)")
     a.add_argument("--csv", default="sorular.csv")
-    a.add_argument("--havuza-ekle", action="store_true", help="güveni yüksek soruları onaysız doğrudan havuz.jsonl'a ekle (şüpheliler adayda kalır)")
+    a.add_argument("--havuza-ekle", action="store_true", help="güveni yüksek soruları onaysız doğrudan Harfiyen havuzuna ekle (şüpheliler adayda kalır)")
 
     d = alt.add_parser("dosya", help="elle kopyalanmış transkript dosyasını işle")
     d.add_argument("yol")
     d.add_argument("--baslik")
-    d.add_argument("--havuza-ekle", action="store_true", help="güveni yüksek soruları doğrudan havuz.jsonl'a ekle")
+    d.add_argument("--havuza-ekle", action="store_true", help="güveni yüksek soruları doğrudan Harfiyen havuzuna ekle")
 
     c = alt.add_parser("disa-aktar")
     c.add_argument("yol", nargs="?", default="sorular.csv")
@@ -932,11 +903,9 @@ def main():
     alt.add_parser("istatistik")
     alt.add_parser("incele", help="⚠ şüpheli soruları tek tek onayla/düzelt/sil")
     alt.add_parser("hazirla", help="temizlik + sorular.csv + quiz.html + Harfiyen adayları (otomatik komutu bunu kendisi çalıştırır)")
-    ha = alt.add_parser("harfiyen-aktar", help="soruları Harfiyen havuz biçimine çevir -> havuz_aday.jsonl")
-    ha.add_argument("--havuz", help="havuz.jsonl yolu (verilmezse otomatik aranır)")
+    ha = alt.add_parser("harfiyen-aktar", help="soruları Harfiyen havuz biçimine çevir -> Supabase (aday)")
     ha.add_argument("--dogrudan", action="store_true", help="güveni yüksek soruları onaysız doğrudan havuza ekle")
-    ho = alt.add_parser("harfiyen-onayla", help="adayları tek tek onayla -> havuz.jsonl")
-    ho.add_argument("--havuz")
+    alt.add_parser("harfiyen-onayla", help="Supabase'deki adayları tek tek onayla -> oyuna girer")
 
     arg = p.parse_args()
     if arg.komut == "otomatik":
@@ -956,9 +925,9 @@ def main():
     elif arg.komut == "hazirla":
         hazirla()
     elif arg.komut == "harfiyen-aktar":
-        harfiyen_aktar(arg.havuz, arg.dogrudan)
+        harfiyen_aktar(arg.dogrudan)
     elif arg.komut == "harfiyen-onayla":
-        harfiyen_onayla(arg.havuz)
+        harfiyen_onayla()
 
 
 if __name__ == "__main__":

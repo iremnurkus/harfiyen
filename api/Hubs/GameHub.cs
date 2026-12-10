@@ -49,6 +49,12 @@ public sealed class GameHub(
         await Groups.AddToGroupAsync(Context.ConnectionId, normalizedRoomCode);
         await Clients.Group(normalizedRoomCode).SendAsync("RoomUpdated", snapshot);
 
+        // API yeniden başladıysa ve oda Supabase'den geri yüklendiyse oyun döngüsünü sürdür
+        if (rooms.TryResumeLoop(normalizedRoomCode))
+        {
+            _ = Task.Run(() => TickLoop(normalizedRoomCode));
+        }
+
         // Aktif oyun varsa yeni bağlanan oyuncuya da gönder
         var gameSnapshot = rooms.GetGameSnapshot(normalizedRoomCode);
         if (gameSnapshot is not null)

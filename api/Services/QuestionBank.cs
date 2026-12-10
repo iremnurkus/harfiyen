@@ -23,17 +23,63 @@ public sealed class QuestionBank
         "U", "Ü", "Y", "Z"
     ];
 
-    private readonly List<QuestionItem> _allQuestions = [];
-    // havuz.jsonl'dan gelen cevaplar: tahta kurulurken yedek (koda gömülü) sorulardan önce denenir
-    private readonly HashSet<string> _poolAnswers = new(StringComparer.Ordinal);
-    private readonly Random _rng = new();
+    // Havuz değişebildiği için (Supabase'den periyodik yenileme) tek parça halinde değiştirilir.
+    private sealed record PoolSnapshot(IReadOnlyList<QuestionItem> AllQuestions, IReadOnlySet<string> PoolAnswers);
 
-    public QuestionBank(ILogger<QuestionBank> logger)
+    private volatile PoolSnapshot _pool;
+    private readonly SupabaseRest _supabase;
+    private readonly ILogger<QuestionBank> _logger;
+
+    public QuestionBank(SupabaseRest supabase, ILogger<QuestionBank> logger)
     {
-        LoadQuestions(logger);
+        _supabase = supabase;
+        _logger = logger;
+        _pool = BuildPool([]);
+
+        if (supabase.IsEnabled)
+        {
+            try
+            {
+                // Uygulama açılışında bir kez, eşzamanlı olarak yüklenir.
+                RefreshFromSupabaseAsync().GetAwaiter().GetResult();
+                if (_pool.PoolAnswers.Count > 0)
+                    return;
+                logger.LogWarning("Supabase'deki harfiyen_sorular tablosunda onaylı soru yok, havuz.jsonl denenecek.");
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Soru havuzu Supabase'den okunamadı, havuz.jsonl denenecek.");
+            }
+        }
+
+        LoadFromFile();
     }
 
-    private void LoadQuestions(ILogger<QuestionBank> logger)
+    public int PoolCount => _pool.PoolAnswers.Count;
+
+    /// <summary>harfiyen_sorular tablosundaki onaylı soruları yeniden okur.</summary>
+    public async Task RefreshFromSupabaseAsync(CancellationToken ct = default)
+    {
+        var rows = await _supabase.SelectAllAsync<SoruRow>(
+            "harfiyen_sorular?select=tanim,cevap&durum=eq.onaylandi&order=id", ct);
+
+        if (rows.Count == 0 && _pool.PoolAnswers.Count > 0)
+        {
+            _logger.LogWarning("Supabase'de onaylı soru bulunamadı; mevcut havuz korunuyor.");
+            return;
+        }
+
+        var previous = _pool.PoolAnswers.Count;
+        _pool = BuildPool(rows.Select(r => (r.Tanim, r.Cevap)));
+        if (_pool.PoolAnswers.Count != previous)
+        {
+            _logger.LogInformation("Soru havuzu Supabase'den yüklendi: {Count} soru", _pool.PoolAnswers.Count);
+        }
+    }
+
+    private sealed record SoruRow(string? Tanim, string? Cevap);
+
+    private void LoadFromFile()
     {
         string[] searchPaths =
         [
@@ -44,46 +90,62 @@ public sealed class QuestionBank
         ];
 
         string? foundPath = searchPaths.FirstOrDefault(File.Exists);
-
-        if (foundPath is not null)
+        if (foundPath is null)
         {
-            try
+            _logger.LogWarning("havuz.jsonl bulunamadı, yalnızca yedek sorular kullanılacak.");
+            return;
+        }
+
+        try
+        {
+            var entries = new List<(string?, string?)>();
+            foreach (var line in File.ReadLines(foundPath))
             {
-                foreach (var line in File.ReadLines(foundPath))
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                using var doc = JsonDocument.Parse(line);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("tanim", out var defProp) &&
+                    root.TryGetProperty("cevap", out var ansProp))
                 {
-                    if (string.IsNullOrWhiteSpace(line)) continue;
-                    using var doc = JsonDocument.Parse(line);
-                    var root = doc.RootElement;
-                    if (root.TryGetProperty("tanim", out var defProp) &&
-                        root.TryGetProperty("cevap", out var ansProp))
-                    {
-                        var def = defProp.GetString()?.Trim();
-                        var ans = ansProp.GetString()?.Trim().ToUpper(TrCulture);
-                        if (!string.IsNullOrEmpty(def) && !string.IsNullOrEmpty(ans))
-                        {
-                            var letterCount = ans.Count(ch => ch != ' ');
-                            var points = letterCount * 10;
-                            _allQuestions.Add(new QuestionItem(def, ans, letterCount, points));
-                            _poolAnswers.Add(ans);
-                        }
-                    }
+                    entries.Add((defProp.GetString(), ansProp.GetString()));
                 }
-                logger.LogInformation("Soru havuzu yüklendi: {Count} soru ({Path})", _allQuestions.Count, foundPath);
             }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "havuz.jsonl okunurken hata oluştu, varsayılan sorular kullanılacak.");
-            }
+
+            _pool = BuildPool(entries);
+            _logger.LogInformation("Soru havuzu yüklendi: {Count} soru ({Path})", _pool.PoolAnswers.Count, foundPath);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "havuz.jsonl okunurken hata oluştu, varsayılan sorular kullanılacak.");
+        }
+    }
+
+    private static PoolSnapshot BuildPool(IEnumerable<(string? Definition, string? Answer)> entries)
+    {
+        var all = new List<QuestionItem>();
+        var poolAnswers = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var (rawDef, rawAns) in entries)
+        {
+            var def = rawDef?.Trim();
+            var ans = rawAns?.Trim().ToUpper(TrCulture);
+            if (string.IsNullOrEmpty(def) || string.IsNullOrEmpty(ans) || !poolAnswers.Add(ans))
+                continue;
+
+            var letterCount = ans.Count(ch => ch != ' ');
+            all.Add(new QuestionItem(def, ans, letterCount, letterCount * 10));
         }
 
         // Yedek soruları da ekle
         foreach (var q in AllFallbackQuestions)
         {
-            if (!_allQuestions.Any(x => x.Answer == q.Answer))
+            if (!poolAnswers.Contains(q.Answer) && !all.Any(x => x.Answer == q.Answer))
             {
-                _allQuestions.Add(q);
+                all.Add(q);
             }
         }
+
+        return new PoolSnapshot(all, poolAnswers);
     }
 
     /// <summary>
@@ -94,9 +156,10 @@ public sealed class QuestionBank
         var minLen = round <= 1 ? 4 : 9;
         var maxLen = round <= 1 ? 8 : 15;
         var fallback = round <= 1 ? FallbackRound1 : FallbackRound2;
+        var pool = _pool;
         var candidatesByLetter = AllowedBoardLetters.ToDictionary(
             letter => letter,
-            letter => _allQuestions
+            letter => pool.AllQuestions
                 .Concat(fallback.Values)
                 .Where(q =>
                     q.LetterCount >= minLen &&
@@ -105,8 +168,8 @@ public sealed class QuestionBank
                 .GroupBy(q => q.Answer)
                 .Select(group => group.First())
                 // Önce havuzdaki sorular (kendi içinde rastgele), yedek sorular yalnızca havuz yetmezse kullanılır
-                .OrderBy(q => _poolAnswers.Contains(q.Answer) ? 0 : 1)
-                .ThenBy(_ => _rng.Next())
+                .OrderBy(q => pool.PoolAnswers.Contains(q.Answer) ? 0 : 1)
+                .ThenBy(_ => Random.Shared.Next())
                 .ToList());
 
         var assignedQuestions = new Dictionary<string, (string Letter, QuestionItem Question)>(

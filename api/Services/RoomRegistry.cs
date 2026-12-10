@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using Harfiyen.Api.Models;
 
 namespace Harfiyen.Api.Services;
@@ -734,6 +736,181 @@ public sealed class RoomRegistry
 
     // ─── Durum Sınıfları ─────────────────────────────────────────────────────
 
+
+    // ─── Kalıcılık (Supabase: harfiyen_odalar) ──────────────────────────────
+
+    private static readonly JsonSerializerOptions PersistJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter() }
+    };
+
+    public IReadOnlyList<string> RoomCodes => _rooms.Keys.ToList();
+
+    /// <summary>Odanın tüm durumunu JSON olarak verir (bağlantı kimlikleri hariç).</summary>
+    public (string Json, bool GameStarted)? ExportRoom(string roomCode)
+    {
+        if (!_rooms.TryGetValue(NormalizeRoomCode(roomCode), out var room))
+            return null;
+
+        lock (room.SyncRoot)
+        {
+            var game = room.Game;
+            var persisted = new PersistedRoom(
+                room.Code,
+                room.Players.Select(p => new PersistedPlayer(
+                    p.Id, p.Name, p.IsHost, p.IsAdmin, p.IsBot, p.TokenHash, p.IsReady)).ToList(),
+                game is null
+                    ? null
+                    : new PersistedGame(
+                        game.Round,
+                        game.CurrentSlotIndex,
+                        game.TurnPlayerIndex,
+                        game.Phase,
+                        game.QuestionDeadline,
+                        game.PhaseDeadline,
+                        game.WhoPressed,
+                        new Dictionary<Guid, int>(game.Scores),
+                        game.PlayerOrder.ToList(),
+                        game.LastResult,
+                        game.BoardSlots.Select(slot => new PersistedSlot(
+                            slot.SlotId,
+                            slot.Letter,
+                            slot.LetterCount,
+                            slot.Points,
+                            slot.IsResolved,
+                            slot.Question.Definition,
+                            slot.Question.Answer,
+                            slot.Question.RevealedMask.ToArray())).ToList()));
+
+            return (JsonSerializer.Serialize(persisted, PersistJsonOptions), game is not null);
+        }
+    }
+
+    /// <summary>Supabase'den okunan odayı belleğe geri koyar. savedAt: odanın son kaydedildiği an.</summary>
+    public void RestoreRoom(string json, DateTime savedAt)
+    {
+        var persisted = JsonSerializer.Deserialize<PersistedRoom>(json, PersistJsonOptions)
+            ?? throw new InvalidOperationException("Oda kaydı okunamadı.");
+
+        var players = persisted.Players.Select(p =>
+        {
+            var player = new PlayerState(p.Id, p.Name, p.IsHost, p.IsAdmin, p.IsBot, p.TokenHash)
+            {
+                IsReady = p.IsReady
+            };
+            if (p.IsBot)
+                player.ConnectionIds.Add("bot-conn-" + p.Id);
+            return player;
+        }).ToList();
+
+        var room = new RoomState(persisted.Code, players);
+
+        if (persisted.Game is { } g)
+        {
+            var slots = g.Slots.Select(slot =>
+            {
+                var state = new BoardSlotState(
+                    slot.SlotId,
+                    slot.Letter,
+                    slot.LetterCount,
+                    slot.Points,
+                    new QuestionEntry(slot.Definition, slot.Answer, slot.RevealedMask));
+                state.IsResolved = slot.IsResolved;
+                return state;
+            }).ToList();
+
+            room.Game = new GameState(g.PlayerOrder, g.Scores, slots)
+            {
+                Round = g.Round,
+                CurrentSlotIndex = g.CurrentSlotIndex,
+                TurnPlayerIndex = g.TurnPlayerIndex,
+                Phase = g.Phase,
+                QuestionDeadline = g.QuestionDeadline,
+                PhaseDeadline = g.PhaseDeadline,
+                WhoPressed = g.WhoPressed,
+                LastResult = g.LastResult
+            };
+            room.SuspendedAt = savedAt;
+        }
+
+        _rooms[room.Code] = room;
+    }
+
+    /// <summary>
+    /// Geri yüklenmiş ve döngüsü durmuş bir oyunu sürdürür: süreleri bekleme kadar ileri kaydırır.
+    /// true dönerse çağıran tick döngüsünü başlatmalıdır.
+    /// </summary>
+    public bool TryResumeLoop(string roomCode)
+    {
+        if (!_rooms.TryGetValue(NormalizeRoomCode(roomCode), out var room))
+            return false;
+
+        lock (room.SyncRoot)
+        {
+            var game = room.Game;
+            if (game is null || room.IsLoopRunning || room.SuspendedAt is not DateTime suspendedAt)
+                return false;
+
+            room.SuspendedAt = null;
+            if (game.Phase is GamePhase.GameOver or GamePhase.RoundEnd or GamePhase.Lobby)
+                return false;
+
+            var pause = DateTime.UtcNow - suspendedAt;
+            if (pause > TimeSpan.Zero)
+            {
+                game.PhaseDeadline += pause;
+                if (game.QuestionDeadline is DateTime questionDeadline)
+                    game.QuestionDeadline = questionDeadline + pause;
+            }
+
+            room.IsLoopRunning = true;
+            return true;
+        }
+    }
+
+    public bool RemoveRoom(string roomCode) => _rooms.TryRemove(NormalizeRoomCode(roomCode), out _);
+
+    public bool HasConnectedPlayers(string roomCode)
+    {
+        if (!_rooms.TryGetValue(NormalizeRoomCode(roomCode), out var room))
+            return false;
+
+        lock (room.SyncRoot)
+        {
+            return room.Players.Any(p => !p.IsBot && p.ConnectionIds.Count > 0);
+        }
+    }
+
+    private sealed record PersistedRoom(string Code, List<PersistedPlayer> Players, PersistedGame? Game);
+
+    private sealed record PersistedPlayer(
+        Guid Id, string Name, bool IsHost, bool IsAdmin, bool IsBot, byte[] TokenHash, bool IsReady);
+
+    private sealed record PersistedGame(
+        int Round,
+        int? CurrentSlotIndex,
+        int TurnPlayerIndex,
+        GamePhase Phase,
+        DateTime? QuestionDeadline,
+        DateTime PhaseDeadline,
+        Guid? WhoPressed,
+        Dictionary<Guid, int> Scores,
+        List<Guid> PlayerOrder,
+        QuestionResultDto? LastResult,
+        List<PersistedSlot> Slots);
+
+    private sealed record PersistedSlot(
+        int SlotId,
+        string Letter,
+        int LetterCount,
+        int Points,
+        bool IsResolved,
+        string Definition,
+        string Answer,
+        bool[] RevealedMask);
+
+    // ─── İç Durum ───────────────────────────────────────────────────────────
+
     private sealed class RoomState(string code, List<PlayerState> players)
     {
         public string Code { get; } = code;
@@ -741,6 +918,8 @@ public sealed class RoomRegistry
         public object SyncRoot { get; } = new();
         public GameState? Game { get; set; }
         public bool IsLoopRunning { get; set; }
+        // Geri yüklenen oyunlarda, son kaydın zamanı. İlk oyuncu bağlanınca süreler bu kadar ileri kaydırılır.
+        public DateTime? SuspendedAt { get; set; }
     }
 
     private sealed class GameState
@@ -772,6 +951,14 @@ public sealed class RoomRegistry
             Scores = playerOrder.ToDictionary(id => id, _ => 0);
             PhaseDeadline = DateTime.UtcNow.AddSeconds(30);
             LoadRound(roundBoard);
+        }
+
+        // Supabase'den geri yükleme için
+        public GameState(List<Guid> playerOrder, Dictionary<Guid, int> scores, List<BoardSlotState> boardSlots)
+        {
+            PlayerOrder = playerOrder;
+            Scores = scores;
+            BoardSlots = boardSlots;
         }
 
         public void LoadRound(IReadOnlyList<(string Letter, QuestionItem Question)> roundBoard)
@@ -834,6 +1021,14 @@ public sealed class RoomRegistry
                     revealedSelectedLetter = true;
                 }
             }
+        }
+
+        // Supabase'den geri yükleme için
+        public QuestionEntry(string definition, string answer, bool[] revealedMask)
+        {
+            Definition = definition;
+            Answer = answer;
+            RevealedMask = revealedMask.Length == answer.Length ? revealedMask : new bool[answer.Length];
         }
 
         public List<int> GetClosedLetterIndices()

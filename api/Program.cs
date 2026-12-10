@@ -17,8 +17,11 @@ builder.Services.AddSignalR()
         options.PayloadSerializerOptions.Converters.Add(new JsonStringEnumConverter());
     });
 
+builder.Services.AddSingleton<SupabaseRest>();
 builder.Services.AddSingleton<QuestionBank>();
 builder.Services.AddSingleton<RoomRegistry>();
+builder.Services.AddHostedService<RoomPersistenceService>();
+builder.Services.AddHostedService<QuestionPoolRefreshService>();
 
 var allowedOrigins = builder.Configuration.GetSection("Cors:Origins").Get<string[]>()
     ?? ["http://localhost:3000"];

@@ -2,7 +2,7 @@
 Soru Ajanı (Yerel / Offline Mod)
 Harici API veya internet bağlantısı gerektirmeden çalışır.
 Zengin Türkçe soru deposundan kurallara uygun soruları süzer,
-denetler ve 'havuz.jsonl' dosyasına yazar.
+denetler ve Supabase'deki harfiyen_sorular tablosuna (onaylı olarak) yazar.
 
 Komut Satırı Kullanımı:
   python soru_ajani.py --kategori kelime --adet 20 --zorluk orta
@@ -16,7 +16,6 @@ import random
 import re
 from pathlib import Path
 
-HAVUZ_DOSYASI = Path(os.getenv("SORU_HAVUZ", "havuz.jsonl"))
 PUAN = {"kolay": 30, "orta": 40, "zor": 50}
 
 # ---------- Yerel Soru Kataloğu (Örnek Depo) ----------
@@ -107,16 +106,24 @@ def kok_geciyor_mu(tanim: str, cevap: str) -> bool:
 
 
 def havuz_oku() -> list[dict]:
-    if not HAVUZ_DOSYASI.exists():
-        return []
-    with HAVUZ_DOSYASI.open(encoding="utf-8") as f:
-        return [json.loads(s) for s in f if s.strip()]
+    """Supabase'deki havuzun tüm cevapları (aday/onaylı/reddedilmiş)."""
+    import harfiyen_db
+    con = harfiyen_db.baglan()
+    try:
+        return [{"cevap": c} for c in harfiyen_db.havuz_cevaplari(con)]
+    finally:
+        con.close()
 
 
-def havuza_ekle(sorular: list[dict]) -> None:
-    with HAVUZ_DOSYASI.open("a", encoding="utf-8") as f:
-        for s in sorular:
-            f.write(json.dumps(s, ensure_ascii=False) + "\n")
+def havuza_ekle(sorular: list[dict]) -> int:
+    import harfiyen_db
+    con = harfiyen_db.baglan()
+    try:
+        n = harfiyen_db.havuza_ekle(con, sorular)
+        con.commit()
+        return n
+    finally:
+        con.close()
 
 
 # ---------- Soru Seçimi ve Denetimi ----------
@@ -199,4 +206,4 @@ if __name__ == "__main__":
         print(f"   -> {s['cevap']} ({s['harf_deseni']})\n")
 
     if not args.kaydetme:
-        print(f"Sorular '{HAVUZ_DOSYASI}' dosyasına eklendi.")
+        print("Sorular Supabase'deki harfiyen_sorular tablosuna eklendi.")
