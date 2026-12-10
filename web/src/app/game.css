@@ -1,749 +1,1391 @@
-.game-screen {
-  width: min(100%, 70rem);
-  margin-inline: auto;
-  padding-block: clamp(3rem, 8vw, 6rem);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+/* ══════════════════════════════════════════════════════════════
+   Harfiyen · bileşenler ve ekran yerleşimleri
+   1. Ortak parçalar   2. Giriş   3. Bekleme odası
+   4. Oyun iskeleti    5. Harf seçimi   6. Soru   7. Sonuçlar
+   8. Bildirimler      9. Hareket
+   ══════════════════════════════════════════════════════════════ */
+
+/* ── 1. Ortak parçalar ─────────────────────────────────────── */
+
+/* Küçük büyük-harf etiketleri: tüm ekranlarda aynı */
+.game-meta,
+.field-label,
+.roster-heading,
+.eyebrow,
+.panel-kicker {
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
 }
 
-.game-topbar {
+/* Ekran başlık şeridi: solda etiket, sağda bağlantı durumu */
+.game-topbar,
+.room-panel:has(.room-code-card) .panel-heading {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--line);
+  gap: var(--space-3);
+  padding-bottom: var(--space-3);
+  border-bottom: 2px dashed var(--line);
 }
 
-.game-meta {
+.connection-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-1) var(--space-3);
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  color: var(--secondary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.connection-pill span {
+  width: 0.5rem;
+  aspect-ratio: 1;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+.connection-pill.is-connected {
+  border-color: var(--foreground);
+  color: var(--foreground);
+}
+
+.connection-pill.is-connected span {
+  background: var(--mint);
+}
+
+/* Düğmeler: basılabilir taş */
+.primary-button,
+.secondary-button,
+.copy-button,
+.buzz-button {
+  display: inline-flex;
+  min-height: var(--control-height);
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius);
+  font-size: 1.0625rem;
+  font-weight: 800;
+  white-space: nowrap;
+  transition: transform 0.08s ease-out, box-shadow 0.08s ease-out,
+    background-color 0.12s linear;
+}
+
+.primary-button,
+.buzz-button {
+  border: 0;
+  background: var(--accent);
+  color: var(--on-accent);
+  box-shadow: 0 4px 0 var(--accent-deep);
+}
+
+.primary-button:hover:not(:disabled),
+.buzz-button:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.primary-button:active:not(:disabled),
+.buzz-button:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 var(--accent-deep);
+}
+
+.secondary-button,
+.copy-button {
+  border: 2px solid var(--foreground);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 3px 0 var(--foreground);
+}
+
+.secondary-button:hover:not(:disabled),
+.copy-button:hover:not(:disabled) {
+  background: var(--cell);
+}
+
+.secondary-button:active:not(:disabled),
+.copy-button:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--foreground);
+}
+
+.primary-button:disabled,
+.secondary-button:disabled,
+.buzz-button:disabled {
+  opacity: 0.5;
+}
+
+.text-button {
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--foreground);
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+
+.text-button:hover {
+  text-decoration-color: var(--accent);
+}
+
+/* Giriş alanları */
+.room-form input,
+.join-form input,
+.answer-input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 2px solid var(--foreground);
+  border-radius: var(--radius);
+  outline: none;
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 1.0625rem;
+}
+
+.room-form input::placeholder,
+.join-form input::placeholder,
+.answer-input::placeholder {
+  color: var(--secondary);
+  opacity: 1;
+}
+
+.room-form label,
+.join-form label {
+  color: var(--foreground);
+  font-size: 0.9375rem;
+  font-weight: 700;
+}
+
+/* Kart: beyaz, yuvarlak, alttan gölge */
+.room-form,
+.join-form,
+.player-slot,
+.final-scores {
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 6px 0 var(--line);
+}
+
+dialog {
+  max-width: min(32rem, calc(100vw - 2rem));
+  padding: var(--space-4);
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 8px 0 var(--line);
+}
+
+dialog::backdrop {
+  background: rgba(255, 244, 224, 0.85);
+}
+
+/* ── 2. Giriş ekranı ───────────────────────────────────────── */
+
+.room-panel:has(.room-form) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  column-gap: var(--space-4);
+  row-gap: var(--space-5);
+  align-items: stretch;
+}
+
+.room-panel:has(.room-form) .panel-heading {
+  grid-column: 1 / -1;
+}
+
+.room-panel:has(.room-form) .panel-heading h2 {
+  max-width: 14ch;
+  font-size: clamp(2.5rem, 6vw, 4.25rem);
+}
+
+.panel-lead {
+  max-width: 40ch;
+  margin-top: var(--space-3);
+  color: var(--secondary);
+  font-size: 1.1875rem;
+  line-height: 1.5;
+}
+
+.room-form,
+.join-form {
+  display: grid;
+  align-content: start;
+  gap: var(--space-2) var(--space-2);
+  padding: var(--space-4);
+}
+
+.room-form {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.room-form label {
+  grid-column: 1 / -1;
+}
+
+.join-form {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  grid-auto-flow: column;
+  grid-template-rows: auto auto;
+}
+
+.join-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2);
+}
+
+.join-controls input {
+  letter-spacing: 0.08em;
+}
+
+.form-divider {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--secondary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.form-divider::before,
+.form-divider::after {
+  width: 2px;
+  flex: 1;
+  background: var(--line);
+  content: "";
+}
+
+.how-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-4);
+  margin: 0;
+  padding: var(--space-4) 0 0;
+  border-top: 2px dashed var(--line);
+  list-style: none;
+  counter-reset: adim;
+}
+
+.how-steps li {
+  display: grid;
+  grid-template-columns: 2.25rem 1fr;
+  row-gap: var(--space-1);
+  counter-increment: adim;
+}
+
+.how-steps li::before {
+  grid-row: span 2;
+  color: var(--accent-deep);
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1;
+  content: counter(adim);
+}
+
+.how-steps strong {
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.how-steps span {
+  color: var(--secondary);
+  font-size: 0.9375rem;
+  line-height: 1.45;
+}
+
+/* ── 3. Bekleme odası ──────────────────────────────────────── */
+
+.room-panel:has(.room-code-card) {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4) var(--space-3);
+}
+
+.room-panel:has(.room-code-card) > * {
+  grid-column: 1 / -1;
+}
+
+/* Başlık şeridi: "Oda" etiketi + bağlantı */
+.room-panel:has(.room-code-card) .panel-heading h2 {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.room-code-card {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+
+.room-code-card > div {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.room-code {
+  font-size: clamp(2.75rem, 8vw, 5rem);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+
+.roster-heading {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--space-3);
+}
+
+.player-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.player-slot {
+  display: flex;
+  min-height: 12rem;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-3);
+  text-align: center;
+}
+
+.player-avatar {
+  display: grid;
+  width: 4rem;
+  aspect-ratio: 1;
+  place-items: center;
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--cell);
+  color: var(--secondary);
+  font-size: 1.75rem;
+  font-weight: 800;
+}
+
+.player-avatar.is-host {
+  border-color: var(--accent-deep);
+  background: var(--accent);
+  color: var(--foreground);
+}
+
+.player-name {
+  display: flex;
+  flex-direction: column;
+  color: var(--foreground);
+  font-size: 1.125rem;
+  font-weight: 800;
+}
+
+.player-name small {
+  color: var(--secondary);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+
+/* Boş koltuk: soluk */
+.player-slot:not(:has(.player-status)) {
+  background: transparent;
+  box-shadow: none;
+  border: 2px dashed var(--line);
+}
+
+.player-slot:not(:has(.player-status)) .player-name {
   color: var(--secondary);
   font-size: 1rem;
-  font-weight: 500;
+  font-weight: 600;
+}
+
+.player-status {
+  color: var(--secondary);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.player-status.is-ready {
+  color: var(--mint-deep);
+  font-weight: 800;
+}
+
+/* Eylemler: düğmeler yan yana, altında ipucu ve çıkış */
+.room-panel:has(.room-code-card) .ready-button,
+.room-panel:has(.room-code-card) .start-button {
+  grid-column: 1 / 3;
+  width: 100%;
+}
+
+.room-panel:has(.room-code-card) .secondary-button {
+  grid-column: 3 / 5;
+  width: 100% !important;
+  margin-top: 0 !important;
+  font-size: 0.9375rem !important;
+}
+
+.room-panel:has(.room-code-card) .start-button {
+  grid-column: 3 / 5;
+}
+
+.room-panel:has(.room-code-card) .secondary-button + .start-button {
+  grid-column: 1 / -1;
+}
+
+.ready-button.is-ready {
+  background: var(--foreground);
+  color: var(--background);
+  box-shadow: 0 4px 0 var(--foreground-deep);
+}
+
+.ready-button.is-ready:hover:not(:disabled) {
+  background: var(--foreground);
+}
+
+.room-hint {
+  grid-column: 1 / 4 !important;
+  align-self: center;
+  color: var(--secondary);
+  font-size: 1rem;
+}
+
+.leave-button {
+  grid-column: 4 !important;
+  justify-self: end;
+}
+
+/* ── 4. Oyun iskeleti: solda sahne, sağda puanlar ──────────── */
+
+.game-screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+}
+
+.game-screen > * {
+  min-width: 0;
 }
 
 .score-bar {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 0 var(--space-3);
+  gap: var(--space-2);
 }
 
 .score-entry {
   display: flex;
-  min-width: 0;
-  min-height: 5rem;
-  flex-direction: column;
-  justify-content: center;
+  align-items: center;
+  justify-content: space-between;
   gap: var(--space-2);
+  min-height: 3.5rem;
   padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface);
-  transition: font-weight 0.12s linear, background-color 0.12s linear,
-    border-color 0.12s linear;
-}
-
-.score-entry.is-me .score-name {
-  font-weight: 600;
-}
-
-.score-entry.is-active .score-name {
-  color: var(--on-accent);
-  font-weight: 600;
-}
-
-.score-entry.is-active {
-  border: 1px solid var(--accent);
-  background: var(--accent);
+  box-shadow: 0 3px 0 var(--line);
 }
 
 .score-name {
-  overflow-wrap: anywhere;
+  overflow: hidden;
   color: var(--secondary);
-  font-size: 1rem;
-  font-weight: 400;
-  line-height: 1.2;
-  transition: font-weight 0.12s linear;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .score-value {
   color: var(--foreground);
-  font-family: var(--serif);
   font-size: 1.5rem;
-  font-variation-settings: "opsz" 72;
-  font-weight: 600;
-  line-height: 1.1;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.score-entry.is-me .score-name {
+  color: var(--foreground);
+  font-weight: 800;
+}
+
+/* Sırası gelen oyuncu */
+.score-entry.is-active {
+  background: var(--foreground);
+  box-shadow: 0 3px 0 var(--foreground-deep);
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.score-entry.is-active .score-name {
+  color: var(--background);
 }
 
 .score-entry.is-active .score-value {
-  color: var(--on-accent);
-  font-weight: 600;
+  color: var(--accent);
 }
 
-.question-card,
 .board-card,
+.question-card,
 .round-end-card {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  padding: var(--space-4) clamp(1rem, 4vw, 2.5rem);
-  border: 0;
-  border-radius: var(--radius);
-  background: var(--surface);
+  animation: sahne-gir 0.25s ease-out;
 }
 
-.question-definition {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
+@media (min-width: 1000px) {
+  .game-screen {
+    grid-template-columns: minmax(0, 1fr) 17rem;
+    column-gap: var(--space-6);
+    row-gap: var(--space-5);
+  }
+
+  .game-topbar {
+    grid-column: 1 / -1;
+  }
+
+  .game-screen > .board-card,
+  .game-screen > .question-card,
+  .game-screen > .round-end-card {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .game-screen > .score-bar {
+    grid-column: 2;
+    grid-row: 2;
+    grid-template-columns: 1fr;
+    align-self: start;
+    gap: var(--space-3);
+  }
 }
 
-.definition-text {
-  max-width: 34ch;
-  margin: 0;
+/* ── 5. Harf seçimi ────────────────────────────────────────── */
+
+.board-card::before {
   color: var(--foreground);
-  font-family: var(--serif);
-  font-size: clamp(1.5rem, 5vw, 2rem);
-  font-variation-settings: "opsz" 72;
-  font-weight: 600;
-  line-height: 1.2;
-}
-
-.letter-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1);
-}
-
-.letter-box {
-  display: grid;
-  width: clamp(2rem, 8vw, 2.75rem);
-  aspect-ratio: 1;
-  flex: 0 0 auto;
-  place-items: center;
-  border: 0;
-  border: 2px solid var(--foreground);
-  border-radius: 0;
-  background: var(--surface);
-  color: var(--secondary);
-  font-family: var(--serif);
-  font-size: 1.5rem;
-  font-variation-settings: "opsz" 72;
-  font-weight: 400;
-  line-height: 1;
-  transition: font-weight 0.12s linear;
-}
-
-.letter-box.is-open {
-  border-color: var(--accent);
-  background: var(--background);
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-.letter-box.is-space {
-  width: 0.75rem;
-  border-color: transparent;
-  background: transparent;
-}
-
-.question-card.is-correct .letter-box:not(.is-space) {
-  border-color: #164b33;
-  background: #164b33;
-  color: var(--foreground);
-  font-weight: 600;
-}
-
-.question-content-row {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: var(--space-3);
-}
-
-.question-content-row .letter-row {
-  min-width: 0;
-}
-
-.question-side-info {
-  display: grid;
-  gap: var(--space-2);
-  justify-items: center;
-}
-
-.metric-box {
-  display: grid;
-  width: 4.5rem;
-  min-height: 3.5rem;
-  place-items: center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  color: var(--foreground);
-  font-family: var(--serif);
-  font-size: 1.5rem;
-  font-variation-settings: "opsz" 72;
-  font-weight: 600;
-  line-height: 1;
-}
-
-.timer-box {
-  width: 3.5rem;
-  min-height: 2.5rem;
-  border-color: var(--line);
-  color: var(--secondary);
-  font-family: var(--sans);
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.points-box {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.question-card.is-correct .metric-box {
-  border-color: var(--foreground);
-}
-
-.question-card.is-correct .timer-box {
-  background: transparent;
-  color: var(--foreground);
-}
-
-.answer-form {
-  display: flex;
-  gap: var(--space-2);
-}
-
-.answer-input {
-  min-width: 0;
-  flex: 1;
-  font-size: 1rem;
-  font-weight: 500;
-}
-
-.answer-submit {
-  flex: 0 0 auto;
-  justify-content: center;
-  margin-top: 0;
-}
-
-.buzz-button {
-  width: 100%;
-  min-height: 3.5rem;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius);
-  background: var(--accent);
-  color: var(--on-accent);
-  font-size: 1.0625rem;
-  font-weight: 600;
-}
-
-.buzz-button:active {
-  font-weight: 500;
-}
-
-.start-button {
-  width: 100%;
-  justify-content: center;
-  margin-top: var(--space-2);
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+  content: "Bir harf seçilecek";
 }
 
 .board-grid {
   display: grid;
-  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-template-columns: repeat(8, minmax(0, 1fr));
   gap: var(--space-2);
 }
 
 .board-slot {
   display: flex;
   min-width: 0;
-  aspect-ratio: 1;
+  min-height: 4.5rem;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-1);
+  gap: 2px;
   padding: var(--space-1);
-  border: 1px solid var(--cell);
-  border-radius: var(--radius);
-  background: var(--cell);
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface);
   color: var(--foreground);
-  font-weight: 400;
+  box-shadow: 0 4px 0 var(--line);
   user-select: none;
-  transition: font-weight 0.12s linear, border-color 0.12s linear,
-    background-color 0.12s linear, color 0.12s linear;
+  transition: transform 0.12s ease-out, background-color 0.12s linear;
 }
 
-.board-slot .slot-letter {
-  color: inherit;
-  font-family: var(--serif);
-  font-size: clamp(1rem, 4vw, 1.5rem);
-  font-variation-settings: "opsz" 72;
-  font-weight: inherit;
-  line-height: 1.1;
-  text-align: center;
+.slot-letter {
+  font-size: 1.75rem;
+  font-weight: 800;
+  line-height: 1;
 }
 
-.board-slot .slot-points {
-  color: inherit;
-  font-size: clamp(0.75rem, 2vw, 1rem);
-  font-weight: inherit;
+.slot-points {
+  font-size: 0.8125rem;
+  font-weight: 700;
 }
 
 .board-slot.can-select {
-  border-color: var(--cell);
-  color: var(--foreground);
-  font-weight: 600;
+  box-shadow: 0 4px 0 var(--accent);
 }
 
 .board-slot.can-select:hover,
 .board-slot.can-select:focus-visible {
-  border-color: var(--accent);
+  position: relative;
+  z-index: 1;
   background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 600;
+  box-shadow: 0 4px 0 var(--accent-deep);
+  transform: scale(1.07);
 }
 
 .board-slot.is-resolved {
-  border-color: var(--line);
-  background: var(--background);
+  background: var(--cell-done);
   color: var(--secondary);
-  opacity: 0.8;
-  font-weight: 400;
+  box-shadow: none;
   cursor: not-allowed;
 }
+
+/* ── 6. Soru ───────────────────────────────────────────────── */
+
+.definition-text {
+  max-width: 28ch;
+  color: var(--foreground);
+  font-size: clamp(1.75rem, 3.5vw, 2.5rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.1;
+}
+
+/* Harfler solda, süre ve puan aynı satırın sonunda */
+.question-content-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-4);
+}
+
+.letter-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  perspective: 600px;
+}
+
+.letter-box {
+  display: grid;
+  width: clamp(2.5rem, 4.5vw, 3.5rem);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 5px 0 var(--line);
+  font-size: clamp(1.5rem, 2.6vw, 2rem);
+  font-weight: 800;
+  line-height: 1;
+}
+
+.letter-box.is-open {
+  background: var(--accent);
+  box-shadow: 0 5px 0 var(--accent-deep);
+  animation: harf-ac 0.45s ease-out;
+}
+
+.letter-box.is-space {
+  width: 0.75rem;
+  background: transparent;
+  box-shadow: none;
+}
+
+.question-card.is-correct .letter-box:not(.is-space) {
+  background: var(--mint);
+  box-shadow: 0 5px 0 var(--mint-deep);
+  animation: harf-ac 0.45s ease-out backwards;
+}
+
+.question-card.is-correct .letter-box:nth-child(2) { animation-delay: 0.06s; }
+.question-card.is-correct .letter-box:nth-child(3) { animation-delay: 0.12s; }
+.question-card.is-correct .letter-box:nth-child(4) { animation-delay: 0.18s; }
+.question-card.is-correct .letter-box:nth-child(5) { animation-delay: 0.24s; }
+.question-card.is-correct .letter-box:nth-child(n + 6) { animation-delay: 0.3s; }
+
+.question-side-info {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.metric-box {
+  display: grid;
+  min-width: 4.5rem;
+  min-height: 2.75rem;
+  place-items: center;
+  padding-inline: var(--space-3);
+  border: 2px solid var(--foreground);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.points-box {
+  background: var(--foreground);
+  color: var(--background);
+}
+
+.question-card.is-correct .metric-box {
+  border-color: var(--mint-deep);
+}
+
+.answer-form {
+  display: flex;
+  max-width: 40rem;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.answer-input {
+  flex: 1;
+  font-weight: 700;
+}
+
+.buzz-button {
+  width: 100%;
+  max-width: 40rem;
+  min-height: 3.75rem;
+  margin-top: var(--space-2);
+  font-size: 1.1875rem;
+}
+
+/* ── 7. Ara sonuçlar ve sonuçlar ───────────────────────────── */
 
 .round-end-card {
   align-items: flex-start;
 }
 
-.round-end-card h2 {
-  margin: 0;
-  font-size: clamp(2rem, 5vw, 3.5rem);
-  font-weight: 500;
+.round-end-card .eyebrow {
+  margin-bottom: calc(var(--space-3) * -1);
+  color: var(--secondary);
+}
+
+.eyebrow-dot {
+  display: none;
 }
 
 .final-scores {
   width: 100%;
+  max-width: 40rem;
   margin: 0;
-  padding: 0;
+  padding: var(--space-2) var(--space-4);
   list-style: none;
 }
 
 .final-scores li {
   display: flex;
-  min-height: 3.25rem;
+  min-height: 3.5rem;
   align-items: center;
-  gap: var(--space-2);
-  border-bottom: 1px solid var(--line);
-  color: var(--foreground);
-  font-size: 1rem;
-  font-weight: 500;
+  gap: var(--space-3);
+  border-bottom: 2px dashed var(--line);
+  font-weight: 600;
+}
+
+.final-scores li:last-child {
+  border-bottom: 0;
 }
 
 .final-scores li:first-child {
-  font-weight: 600;
+  font-size: 1.1875rem;
+  font-weight: 800;
 }
 
 .rank {
   min-width: 2rem;
   color: var(--secondary);
-  font-family: var(--serif);
-  font-weight: inherit;
+  font-weight: 800;
+}
+
+.final-scores li:first-child .rank {
+  color: var(--accent-deep);
 }
 
 .pts {
   margin-left: auto;
-  color: var(--foreground);
-  font-weight: inherit;
+  font-weight: 800;
 }
 
-@media (max-width: 600px) {
+/* ── 8. Bildirimler: sağ altta, düzeni bozmaz ──────────────── */
+
+.feedback {
+  position: fixed;
+  right: var(--space-3);
+  bottom: var(--space-3);
+  z-index: 50;
+  width: min(24rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1.5px solid var(--line);
+  border-left-width: 5px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  box-shadow: 0 6px 20px rgba(30, 27, 75, 0.14);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  animation: bildirim-gir 0.2s ease-out;
+}
+
+.error-feedback {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.success-feedback {
+  border-color: var(--mint);
+}
+
+/* ── Telefon ve tablet ─────────────────────────────────────── */
+
+@media (max-width: 760px) {
+  .hero,
+  .game-screen {
+    gap: var(--space-4);
+    padding-block: 4.5rem var(--space-5);
+  }
+
+  .room-panel:has(.room-form) {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--space-3);
+  }
+
+  .room-panel:has(.room-form) .panel-heading {
+    margin-bottom: var(--space-2);
+  }
+
+  .room-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .join-form {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-flow: row;
+    grid-template-rows: none;
+  }
+
+  .form-divider {
+    flex-direction: row;
+  }
+
+  .form-divider::before,
+  .form-divider::after {
+    width: auto;
+    height: 2px;
+  }
+
+  .how-steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
+  .room-panel:has(.room-code-card) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .room-panel:has(.room-code-card) > *,
+  .room-panel:has(.room-code-card) .ready-button,
+  .room-panel:has(.room-code-card) .start-button,
+  .room-panel:has(.room-code-card) .secondary-button,
+  .room-hint,
+  .leave-button {
+    grid-column: 1 / -1 !important;
+  }
+
+  .leave-button {
+    justify-self: start;
+  }
+
+  .player-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .player-slot {
+    min-height: 9rem;
+  }
+
+  .score-bar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .score-entry {
+    min-height: 3rem;
+  }
+
   .board-grid {
     grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 
-  .score-name {
-    font-size: 0.875rem;
+  .board-slot {
+    min-height: 3.75rem;
   }
 
-  .score-value {
-    font-size: 1.25rem;
+  .slot-letter {
+    font-size: 1.5rem;
   }
 }
 
 @media (max-width: 420px) {
-  .score-entry {
-    padding-inline: var(--space-2);
-  }
-
-  .question-content-row {
-    gap: var(--space-2);
-  }
-
-  .metric-box {
-    width: 3.5rem;
-    min-height: 3rem;
-    font-size: 1.25rem;
-  }
-
-  .timer-box {
-    width: 2.75rem;
-    min-height: 2.25rem;
-    font-size: 0.875rem;
-  }
-
   .answer-form {
     flex-direction: column;
   }
 
-  .answer-submit {
+  .answer-form .primary-button {
     width: 100%;
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-  }
+/* ── 9. Hareket ────────────────────────────────────────────── */
+
+@keyframes harf-ac {
+  0% { transform: rotateX(90deg); opacity: 0; }
+  60% { transform: rotateX(-8deg); opacity: 1; }
+  100% { transform: rotateX(0); }
 }
 
-/* ── Düz yön ── */
-.game-topbar { border-bottom: 2px solid var(--foreground); }
-.score-entry { border: 1px solid var(--line); background: var(--surface); }
-.question-card, .board-card, .round-end-card { border: 1px solid var(--line); background: var(--surface); }
-.definition-text { font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
-.letter-box { border: 2px solid var(--foreground); background: var(--surface); color: var(--foreground); font-weight: 600; }
-.letter-box.is-open { background: #e6c85a; color: var(--foreground); animation: harf-ac 0.45s ease-out; }
-.letter-box.is-space { border-color: transparent; background: transparent; }
-.question-card.is-correct .letter-box:not(.is-space) { border-color: #1f6b45; background: #1f6b45; color: #fff; }
-.metric-box { border: 2px solid var(--foreground); }
-.timer-box { color: var(--foreground); }
-.board-grid { gap: 1px; background: var(--foreground); border: 1px solid var(--foreground); }
-.board-slot { border: 0; background: var(--cell); }
-.board-slot.is-resolved { background: #e3dcc8; color: #5a6259; opacity: 1; }
-.board-slot.can-select:hover, .board-slot.can-select:focus-visible { background: var(--accent); color: #fff; }
-
-/* ── Yerleşim B: tek sütun odak ── */
-.game-screen { width: min(100%, 48rem); }
-.score-bar { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0; }
-.score-entry { min-height: 0; flex-direction: row; align-items: baseline; justify-content: space-between; margin-left: -1px; padding: var(--space-2) var(--space-3); }
-.score-entry:first-child { margin-left: 0; }
-.definition-text { max-width: 24ch; font-size: clamp(1.75rem, 6vw, 2.75rem); }
-.question-card { padding-inline: 0; border: 0; background: transparent; }
-.question-content-row { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); }
-.question-side-info { display: flex; justify-content: flex-start; gap: var(--space-2); }
-.metric-box { width: auto; min-width: 4.5rem; min-height: 2.75rem; padding-inline: var(--space-2); font-size: 1.25rem; }
-.board-card { padding-inline: 0; border: 0; background: transparent; }
-@media (max-width: 600px) { .score-bar { grid-template-columns: repeat(2, minmax(0, 1fr)); } .score-entry:nth-child(odd) { margin-left: 0; } }
-
-/* ── Sıcak kâğıt + hareket ── */
-@keyframes harf-ac { 0% { transform: rotateX(90deg); opacity: 0; } 60% { transform: rotateX(-8deg); opacity: 1; } 100% { transform: rotateX(0); } }
-@keyframes sira-nabiz { 0% { box-shadow: 0 0 0 0 rgba(31, 107, 69, 0.45); } 100% { box-shadow: 0 0 0 9px rgba(31, 107, 69, 0); } }
-.letter-row { perspective: 600px; }
-.score-entry.is-active { animation: sira-nabiz 1.8s ease-out infinite; }
-.board-slot.can-select { transition: transform 0.12s ease-out, background-color 0.12s linear, color 0.12s linear; }
-.board-slot.can-select:hover, .board-slot.can-select:focus-visible { transform: scale(1.07); position: relative; z-index: 1; }
-.question-card.is-correct .letter-box:not(.is-space) { animation: harf-ac 0.45s ease-out backwards; }
-.question-card.is-correct .letter-box:nth-child(2) { animation-delay: 0.06s; } .question-card.is-correct .letter-box:nth-child(3) { animation-delay: 0.12s; } .question-card.is-correct .letter-box:nth-child(4) { animation-delay: 0.18s; } .question-card.is-correct .letter-box:nth-child(5) { animation-delay: 0.24s; } .question-card.is-correct .letter-box:nth-child(n+6) { animation-delay: 0.3s; }
-
-/* ── Harf seçimi ↔ soru geçişi: aynı iskelet, yumuşak giriş ── */
-@keyframes sahne-gir { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
-.board-card, .question-card, .round-end-card { min-height: 24rem; justify-content: flex-start; gap: var(--space-4); animation: sahne-gir 0.25s ease-out; }
-.board-card::before { content: "Bir harf seçilecek"; max-width: 24ch; color: var(--foreground); font-size: clamp(1.75rem, 6vw, 2.75rem); font-weight: 600; letter-spacing: -0.02em; line-height: 1.15; }
-.board-grid { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-.board-slot { aspect-ratio: auto; min-height: 4.25rem; }
-.board-slot .slot-letter { font-size: 1.5rem; }
-@media (min-width: 601px) { .board-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); } }
-
-/* ── Boşlukları sıkılaştır ── */
-.game-screen { padding-block: var(--space-2) var(--space-3); gap: var(--space-3); }
-.game-topbar { padding-bottom: var(--space-1); }
-.definition-text { max-width: none; font-size: clamp(1.5rem, 4vw, 2.25rem); }
-.board-card::before { max-width: none; font-size: clamp(1.5rem, 4vw, 2.25rem); }
-.board-card, .question-card, .round-end-card { min-height: 0; gap: var(--space-3); padding-block: var(--space-2); }
-.question-content-row { gap: var(--space-2); }
-
-/* ── Sayfa iskeleti: tek hizalı sütun, içerik dikeyde ortada ── */
-.app-shell:has(.game-screen) { width: min(48rem, calc(100% - 2rem)); }
-.app-shell:has(.game-screen) .topbar { padding-block: var(--space-3); }
-.game-screen { flex: 1; width: 100%; margin: 0; padding-block: var(--space-4) var(--space-5); justify-content: center; gap: var(--space-4); }
-.game-topbar { padding-bottom: var(--space-2); border-bottom: 1px solid var(--line); }
-.score-bar { margin-top: calc(var(--space-2) * -1); }
-.board-card, .question-card, .round-end-card { padding-block: 0; gap: var(--space-4); }
-.question-content-row { gap: var(--space-3); }
-.buzz-button, .answer-form { margin-top: var(--space-2); }
-.footer { margin-top: auto; }
-.app-shell:has(.game-screen) .footer { padding-block: var(--space-3); }
-
-/* Alt yazıdaki tekrar eden isim kaldırıldı */
-.footer { display: none; }
-
-/* ══ Başlangıç ekranı: büyük başlık, form şeridi, üç adım ══ */
-.hero.is-start { flex-direction: column; justify-content: center; align-items: stretch; gap: var(--space-5); padding-block: var(--space-4); }
-.room-panel:has(.room-form) { width: 100%; padding: 0; border: 0; background: transparent; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: var(--space-4); }
-.room-panel:has(.room-form) .panel-heading { margin-bottom: var(--space-5); display: block; }
-.room-panel:has(.room-form) .panel-heading h2 { max-width: 14ch; margin: 0 0 var(--space-3); font-size: clamp(2.5rem, 7vw, 4.75rem); line-height: 1; }
-.panel-lead { max-width: 34ch; margin: 0; color: var(--secondary); font-size: 1.1875rem; line-height: 1.5; }
-.room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form { padding: var(--space-4) var(--space-4) calc(var(--space-4) + var(--space-1)); border: 1px solid var(--line); background: var(--surface); }
-.how-steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); margin: 0; padding: 0; list-style: none; counter-reset: adim; }
-.how-steps li { display: grid; grid-template-columns: auto 1fr; column-gap: var(--space-2); counter-increment: adim; }
-.how-steps li::before { content: counter(adim); grid-row: span 2; color: var(--accent); font-size: 1.75rem; font-weight: 700; line-height: 1; }
-.how-steps strong { font-size: 1.0625rem; font-weight: 600; }
-.how-steps span { color: var(--secondary); font-size: 0.9375rem; line-height: 1.45; }
-
-/* ══ Bekleme odası: kod şeridi + dört koltuk ══ */
-.hero.is-waiting { align-items: center; padding-block: var(--space-4); }
-.room-panel:has(.room-code-card) { width: 100%; padding: 0; border: 0; background: transparent; grid-template-columns: repeat(4, minmax(0, 1fr)); column-gap: var(--space-3); row-gap: var(--space-3); }
-.room-panel:has(.room-code-card) > * { grid-column: 1 / -1; }
-.room-panel:has(.room-code-card) .panel-heading { margin: 0; justify-content: flex-end; }
-.room-panel:has(.room-code-card) .panel-heading h2 { display: none; }
-.room-panel:has(.room-code-card) .room-code-card { margin: 0; padding-block: var(--space-3); border-block: 0; border-bottom: 2px solid var(--foreground); }
-.room-panel:has(.room-code-card) .room-code { font-size: clamp(2.5rem, 9vw, 5.25rem); }
-.room-panel:has(.room-code-card) .roster-heading { grid-column: 1 / -1; grid-row: auto; margin: var(--space-2) 0 0; padding: 0; }
-.room-panel:has(.room-code-card) .player-list { grid-column: 1 / -1; grid-row: auto; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); }
-.room-panel:has(.room-code-card) .player-slot { min-height: 12rem; flex-direction: column; justify-content: center; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); background: var(--surface); text-align: center; }
-.room-panel:has(.room-code-card) .player-avatar { width: 4rem; font-size: 1.875rem; font-weight: 700; }
-.room-panel:has(.room-code-card) .player-name { flex: 0 0 auto; align-items: center; font-size: 1.125rem; }
-.room-panel:has(.room-code-card) .ready-button { grid-column: 1 / 3; margin-top: 0; }
-.room-panel:has(.room-code-card) .start-button { grid-column: 3 / 5; margin-top: 0; }
-.room-panel:has(.room-code-card) .secondary-button { grid-column: 3 / 5; margin-top: 0 !important; width: 100% !important; }
-.room-panel:has(.room-code-card) .room-hint { grid-column: 1 / 4; margin: 0; align-self: center; }
-.room-panel:has(.room-code-card) .leave-button { grid-column: 4; margin: 0; text-align: right; text-decoration: underline; }
-
-@media (max-width: 760px) {
-  .how-steps { grid-template-columns: 1fr; }
-  .room-panel:has(.room-form) { grid-template-columns: minmax(0, 1fr); }
-  .room-panel:has(.room-code-card) .player-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .room-panel:has(.room-code-card) .player-slot { min-height: 9rem; }
-  .room-panel:has(.room-code-card) .ready-button, .room-panel:has(.room-code-card) .start-button, .room-panel:has(.room-code-card) .secondary-button, .room-panel:has(.room-code-card) .room-hint, .room-panel:has(.room-code-card) .leave-button { grid-column: 1 / -1; text-align: left; }
+@keyframes sahne-gir {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }
 
-/* ── Başlangıç: görseldeki gibi sıkı, tek ekrana sığan yerleşim ── */
-.hero.is-start { gap: var(--space-4); padding-block: var(--space-3); }
-.room-panel:has(.room-form) .panel-heading { margin-bottom: var(--space-4); }
-.room-panel:has(.room-form) .panel-heading > div { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--space-5); }
-.room-panel:has(.room-form) .panel-heading h2 { max-width: 11ch; margin: 0; font-size: clamp(2.25rem, 5vw, 3.75rem); }
-.panel-lead { flex: 0 0 auto; max-width: 30ch; font-size: 1.0625rem; }
-.room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); row-gap: var(--space-1); align-content: end; padding: var(--space-3); }
-.room-panel:has(.room-form) .room-form label { grid-column: 1 / -1; }
-.room-panel:has(.room-form) .room-form .primary-button { margin: 0; min-width: 12rem; }
-.room-panel:has(.room-form) .join-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr); }
-.room-panel:has(.room-form) .join-form label:nth-of-type(1), .room-panel:has(.room-form) .join-form > input { grid-column: 1; }
-.room-panel:has(.room-form) .join-form label:nth-of-type(2), .room-panel:has(.room-form) .join-form .join-controls { grid-column: 2; }
-.room-panel:has(.room-form) .join-form label:nth-of-type(1) { grid-row: 1; }
-.room-panel:has(.room-form) .join-form > input { grid-row: 2; }
-.room-panel:has(.room-form) .join-form label:nth-of-type(2) { grid-row: 1; }
-.room-panel:has(.room-form) .join-form .join-controls { grid-row: 2; }
-.room-panel:has(.room-form) .form-divider { margin: 0; }
-.room-panel:has(.room-form) .feedback { margin-top: var(--space-3); }
-.how-steps { gap: var(--space-4); }
-.how-steps span { font-size: 0.875rem; }
-@media (max-width: 760px) {
-  .room-panel:has(.room-form) .panel-heading > div { flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-  .room-panel:has(.room-form) .join-form { grid-template-columns: minmax(0, 1fr); }
-  .room-panel:has(.room-form) .join-form label:nth-of-type(n), .room-panel:has(.room-form) .join-form > input, .room-panel:has(.room-form) .join-form .join-controls { grid-column: 1; grid-row: auto; }
+@keyframes bildirim-gir {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
 }
 
-/* Logo: uygulama ikonu */
-.brand-mark { border: 0; background: url("/harfiyen-ikon.svg") center / cover no-repeat; color: transparent; font-size: 0; }
+/* ── 10. Yerleşim E · Kart destesi ─────────────────────────
+   Formlar ve koltuklar dağıtılmış kartlar gibi hafif eğik;
+   soru, destenin en üstteki kartı. ───────────────────────── */
+.room-panel:has(.room-form) .room-form { transform: rotate(-1.5deg); }
+.room-panel:has(.room-form) .join-form { transform: rotate(1.5deg); }
+.room-form, .join-form { box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8; }
+.how-steps li { padding: var(--space-3); border-radius: 18px; background: var(--surface); box-shadow: 0 4px 0 var(--line); }
+.how-steps li:nth-child(1) { transform: rotate(-2deg); } .how-steps li:nth-child(3) { transform: rotate(2deg); }
+.how-steps { border-top: 0; padding-top: 0; }
+.player-slot { border-radius: 20px; aspect-ratio: 3 / 4; min-height: 0; }
+.player-slot:nth-child(odd) { transform: rotate(-2deg); } .player-slot:nth-child(even) { transform: rotate(2deg); }
+.player-slot:not(:has(.player-status)) { background: repeating-linear-gradient(45deg, var(--cell) 0 10px, #fbe7c6 10px 20px); border: 2px solid var(--line); }
+/* Oyun: puanlar üstte çip, soru destenin en üstteki kartı */
+.game-screen { grid-template-columns: minmax(0,1fr) !important; }
+.game-screen > * { grid-column: 1 !important; }
+.game-screen > .score-bar { grid-row: 2 !important; grid-template-columns: repeat(4, minmax(0,1fr)) !important; gap: var(--space-2) !important; }
+.score-entry { border-radius: 999px; min-height: 3rem; padding-inline: var(--space-4); }
+.game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { grid-row: 3 !important; }
+.question-card, .round-end-card, .board-card { position: relative; max-width: 46rem; width: 100%; margin: var(--space-3) auto var(--space-5); padding: var(--space-5); border-radius: 28px; background: var(--surface); box-shadow: 0 6px 0 var(--line), 14px 16px 0 -2px #ffd9b8, 28px 30px 0 -4px #ffc596; transform: rotate(-1deg); align-items: center; text-align: center; }
+.question-card::before { position: absolute; top: var(--space-3); left: var(--space-4); color: var(--accent-deep); font-size: 0.8125rem; font-weight: 800; letter-spacing: 0.1em; content: "SORU " attr(data-soru); }
+.definition-text { margin-inline: auto; }
+.question-content-row { flex-direction: column; }
+.letter-row { justify-content: center; }
+.answer-form { width: 100%; margin-inline: auto; }
+.final-scores { box-shadow: none; background: var(--cell); text-align: left; }
+@media (max-width: 760px) { .question-card, .round-end-card, .board-card { padding: var(--space-5) var(--space-3) var(--space-4); transform: none; box-shadow: 0 6px 0 var(--line), 8px 10px 0 -2px #ffd9b8; } .score-entry { padding-inline: var(--space-3); } .letter-row { gap: 6px; } .letter-box { width: 2.25rem; font-size: 1.25rem; } .room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form { transform: none; } .player-slot { aspect-ratio: auto; min-height: 9rem; } .game-screen > .score-bar { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } }
+.board-card .board-grid { width: 100%; }
+.player-slot { aspect-ratio: 5 / 6; }
+@media (max-width: 760px) { .player-slot { aspect-ratio: auto; } }
 
-/* ── Bildirimler: sağ altta açılır, sayfa düzenini etkilemez ── */
-@keyframes bildirim-gir { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
-.feedback, .error-feedback, .success-feedback {
-  position: fixed; right: var(--space-3); bottom: var(--space-3); z-index: 50;
-  width: min(24rem, calc(100vw - 2rem)); max-width: none; margin: 0 !important;
-  padding: var(--space-2) var(--space-3);
-  border: 1px solid var(--line); border-left-width: 4px; background: var(--surface);
-  box-shadow: 0 4px 16px rgba(23, 35, 28, 0.12);
-  grid-column: auto !important; animation: bildirim-gir 0.2s ease-out;
-}
-.error-feedback { border-color: #7a3b33; color: #7a3b33; }
-.success-feedback { border-color: var(--accent); color: var(--foreground); }
-
-/* ── Hiyerarşi: başlıklar ve öne çıkan noktalar belirgin ── */
-h1, h2, h3, .brand, .room-code, .definition-text, .score-value { font-weight: 700; }
-.panel-kicker, .field-label, .roster-heading, .game-meta, .topbar-label, .eyebrow {
-  color: var(--foreground); font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
-}
-.game-meta { font-size: 0.875rem; }
-.room-form label, .join-form label { font-size: 0.9375rem; font-weight: 700; }
-
-/* Oyun ekranı */
-.definition-text { font-size: clamp(1.75rem, 4.6vw, 2.75rem); line-height: 1.12; letter-spacing: -0.025em; }
-.score-entry { border-color: var(--foreground); border-width: 1px; }
-.score-name { font-size: 0.9375rem; font-weight: 500; }
-.score-value { font-size: 1.75rem; }
-.score-entry.is-me .score-name { color: var(--foreground); font-weight: 700; }
-.score-entry.is-active { border-color: var(--accent); }
-.score-entry.is-active .score-value { font-size: 2rem; }
-.letter-box { width: clamp(2.5rem, 9vw, 3.5rem); font-size: 1.75rem; font-weight: 700; }
-.letter-box.is-open { box-shadow: 3px 3px 0 var(--foreground); }
-.metric-box { font-size: 1.5rem; font-weight: 700; }
-.points-box { box-shadow: 3px 3px 0 var(--foreground); }
-.buzz-button, .answer-submit { min-height: 3.75rem; font-size: 1.125rem; font-weight: 700; letter-spacing: 0.02em; }
-.answer-input { min-height: 3.75rem; font-size: 1.25rem; font-weight: 600; }
-.board-slot { border-color: var(--foreground); }
-.board-slot .slot-letter { font-size: 1.75rem; font-weight: 700; }
-.board-slot .slot-points { font-size: 0.8125rem; font-weight: 600; }
-.board-slot.can-select { box-shadow: inset 0 -3px 0 var(--accent); }
-
-/* Başlangıç ve bekleme */
-.room-panel:has(.room-form) .panel-heading h2 { font-weight: 700; }
-.how-steps strong { font-size: 1.1875rem; font-weight: 700; }
-.how-steps li::before { font-size: 2.25rem; }
-.primary-button, .secondary-button, .copy-button { min-height: 3.5rem; font-weight: 700; }
-.room-panel:has(.room-code-card) .room-code { font-weight: 700; letter-spacing: 0.1em; }
-.room-panel:has(.room-code-card) .player-name { font-weight: 700; }
-.player-status.is-ready { color: var(--accent); font-weight: 700; }
-.room-hint { font-size: 1.0625rem; font-weight: 500; color: var(--foreground); }
-
-/* ── Ekranın tamamını kullan ── */
-.app-shell, .app-shell:has(.game-screen) { width: min(100% - clamp(2rem, 6vw, 6rem), 110rem); }
-.game-screen { display: grid; grid-template-columns: minmax(0, 1fr); align-content: center; row-gap: var(--space-4); }
-.game-screen > * { min-width: 0; }
-.definition-text { font-size: clamp(1.875rem, 4vw, 3.5rem); }
-.question-card, .board-card, .round-end-card { max-width: none; }
-.letter-box { width: clamp(2.75rem, 5vw, 4.5rem); font-size: clamp(1.75rem, 3vw, 2.5rem); }
-.answer-form { max-width: 48rem; }
-.buzz-button { max-width: 48rem; }
-.board-grid { grid-template-columns: repeat(8, minmax(0, 1fr)); }
-.board-slot { min-height: 5rem; }
-.board-slot .slot-letter { font-size: clamp(1.75rem, 2.4vw, 2.25rem); }
+/* ── 11. Son ayarlar ─────────────────────────────────────────
+   Boş koltuk sade, "Bağlı" sol altta, oyuncular sağda. ───── */
+.player-slot:not(:has(.player-status)) { background: transparent; border: 2px dashed var(--line); box-shadow: none; transform: none; }
+.connection-pill { position: fixed; left: var(--space-3); bottom: calc(env(safe-area-inset-bottom) + var(--space-3)); z-index: 10; background: var(--surface); }
+.game-topbar, .room-panel:has(.room-code-card) .panel-heading { padding-bottom: 0; border-bottom: 0; }
 
 @media (min-width: 1000px) {
-  .game-screen { grid-template-columns: minmax(0, 1fr) 20rem; column-gap: clamp(2rem, 5vw, 5rem); }
-  .game-topbar { grid-column: 1 / -1; }
-  .game-screen > .question-card, .game-screen > .board-card, .game-screen > .round-end-card { grid-column: 1; grid-row: 2; }
-  .game-screen > .score-bar { grid-column: 2; grid-row: 2; grid-template-columns: 1fr; align-self: start; margin-top: 0; }
-  .game-screen > .score-bar .score-entry { margin-left: 0; margin-top: -1px; min-height: 4rem; }
-  .game-screen > .feedback { grid-column: 1 / -1; }
-  .board-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); }
+  /* Oyun: kart solda, puanlar sağda dikey */
+  .game-screen { grid-template-columns: minmax(0, 1fr) 16rem !important; column-gap: var(--space-6) !important; }
+  .game-topbar { grid-column: 1 / -1 !important; grid-row: 1 !important; }
+  .game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { grid-column: 1 !important; grid-row: 2 !important; margin-top: 0; }
+  .game-screen > .score-bar { grid-column: 2 !important; grid-row: 2 !important; grid-template-columns: 1fr !important; align-self: start; gap: var(--space-3) !important; }
+
+  /* Bekleme: kod ve düğmeler solda, oyuncu kartları sağda 2×2 */
+  .room-panel:has(.room-code-card) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); column-gap: var(--space-6); align-items: start; }
+  .room-panel:has(.room-code-card) > * { grid-column: 1 !important; }
+  .room-panel:has(.room-code-card) .panel-heading { grid-row: 1; }
+  .room-code-card { grid-row: 2; flex-direction: column; align-items: flex-start; }
+  .room-panel:has(.room-code-card) .ready-button { grid-row: 3; }
+  .room-panel:has(.room-code-card) .secondary-button { grid-row: 4; }
+  .room-panel:has(.room-code-card) .start-button { grid-row: 5; }
+  .room-hint { grid-row: 6; }
+  .leave-button { grid-row: 7; justify-self: start; }
+  .room-panel:has(.room-code-card) .roster-heading { grid-column: 2 !important; grid-row: 1; margin-top: 0; }
+  .room-panel:has(.room-code-card) .player-list { grid-column: 2 !important; grid-row: 2 / 9; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .player-slot { aspect-ratio: 4 / 3; min-height: 0; }
+}
+.room-panel:has(.room-code-card) .panel-heading h2 { display: none; }
+@media (min-width: 1000px) {
+  .game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { max-width: none; margin: 0 var(--space-4) var(--space-5) 0; }
+}
+/* Telefonda "Bağlı" içeriğin üstüne binmesin: logo hizasında sağ üstte */
+@media (max-width: 760px) {
+  .connection-pill { position: absolute; top: calc(env(safe-area-inset-top) + var(--space-3)); right: var(--space-3); left: auto; bottom: auto; }
 }
 
-.hero.is-start, .hero.is-waiting { width: 100%; }
-.room-panel:has(.room-form) .panel-heading h2 { max-width: 12ch; font-size: clamp(2.5rem, 6vw, 5.5rem); }
-.panel-lead { max-width: 36ch; font-size: 1.25rem; }
-.room-panel:has(.room-code-card) .room-code { font-size: clamp(3rem, 9vw, 7rem); }
-.room-panel:has(.room-code-card) .player-slot { min-height: 16rem; }
-.room-panel:has(.room-code-card) .player-avatar { width: 5rem; font-size: 2.25rem; }
-.how-steps { gap: clamp(1.5rem, 4vw, 4rem); }
+/* ── 12. Hizalama ───────────────────────────────────────────
+   Üstte tek etiket satırı (solda tur/soru veya oda kodu, sağda
+   oyuncular); altında solda kart, sağda oyuncular. ───────── */
+.room-panel:has(.room-code-card) .panel-heading { display: contents; }
+.game-topbar { display: contents; }
+.question-card::before { content: none; }
+.question-card, .round-end-card, .board-card { transform: none; margin: 0 var(--space-4) var(--space-4) 0; max-width: none; }
 
-/* ── Biraz küçült, biraz boşluk ── */
-.app-shell, .app-shell:has(.game-screen) { width: min(100% - clamp(3rem, 10vw, 10rem), 90rem); }
-.game-screen { row-gap: var(--space-5); padding-block: var(--space-5); }
-.game-screen { column-gap: clamp(2.5rem, 6vw, 6rem); }
-.definition-text { font-size: clamp(1.5rem, 3vw, 2.5rem); }
-.letter-box { width: clamp(2.5rem, 4vw, 3.5rem); font-size: clamp(1.5rem, 2.4vw, 2rem); }
-.question-card, .board-card, .round-end-card { gap: var(--space-5); }
-.score-value { font-size: 1.5rem; }
-.score-entry.is-active .score-value { font-size: 1.75rem; }
-.board-slot { min-height: 4.25rem; }
-.board-slot .slot-letter { font-size: clamp(1.5rem, 2vw, 1.875rem); }
-.board-grid { gap: 2px; }
-.room-panel:has(.room-form) .panel-heading h2 { font-size: clamp(2.25rem, 4.6vw, 4rem); }
-.panel-lead { font-size: 1.125rem; }
-.hero.is-start { gap: var(--space-5); }
-.how-steps strong { font-size: 1.0625rem; }
-.how-steps li::before { font-size: 1.875rem; }
-.room-panel:has(.room-code-card) .room-code { font-size: clamp(2.5rem, 7vw, 5rem); }
-.room-panel:has(.room-code-card) .player-slot { min-height: 13rem; }
-.room-panel:has(.room-code-card) .player-avatar { width: 4.25rem; font-size: 1.875rem; }
-.room-panel:has(.room-code-card) { row-gap: var(--space-4); }
+@media (min-width: 1000px) {
+  .game-screen { grid-template-columns: minmax(0, 1fr) 17rem !important; column-gap: var(--space-5) !important; row-gap: var(--space-3) !important; align-items: start; }
+  .game-meta { grid-column: 1; grid-row: 1; line-height: 1.25rem; }
+  .game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { grid-column: 1 !important; grid-row: 2 !important; }
+  .game-screen > .score-bar { grid-column: 2 !important; grid-row: 1 / span 2 !important; gap: var(--space-3) !important; margin: 0; }
+  .game-screen > .score-bar::before { color: var(--foreground); content: "Oyuncular"; font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.1em; line-height: 1.25rem; text-transform: uppercase; }
 
-/* ══════════ Yön A · Harf Taşı ══════════ */
-:root {
-  --background: #fff4e0;
-  --surface: #ffffff;
-  --cell: #fff4e0;
-  --foreground: #1e1b4b;
-  --secondary: #5b5785;
-  --accent: #ff6b35;
-  --accent-deep: #c94a1e;
-  --on-accent: #1e1b4b;
-  --mint: #2bb3a3;
-  --mint-deep: #1e8577;
-  --line: #e6d6b8;
-  --radius: 14px;
-  --serif: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
-  --sans: "Bricolage Grotesque", "Helvetica Neue", Arial, sans-serif;
+  .room-panel:has(.room-code-card) { column-gap: var(--space-6); row-gap: var(--space-3); }
+  .room-code-card { grid-row: 1 / span 2 !important; }
+  .room-panel:has(.room-code-card) .ready-button { grid-row: 3 !important; margin-top: var(--space-3); }
+  .room-panel:has(.room-code-card) .secondary-button { grid-row: 4 !important; }
+  .room-panel:has(.room-code-card) .start-button { grid-row: 5 !important; }
+  .room-hint { grid-row: 6 !important; }
+  .leave-button { grid-row: 7 !important; }
+  .room-panel:has(.room-code-card) .roster-heading { grid-row: 1 !important; margin: 0; line-height: 1.25rem; }
+  .room-panel:has(.room-code-card) .player-list { grid-row: 2 / span 7 !important; }
+  .room-code-card .field-label { line-height: 1.25rem; }
 }
-@keyframes sira-nabiz { 0% { box-shadow: 0 0 0 0 rgba(255, 107, 53, 0.5); } 100% { box-shadow: 0 0 0 10px rgba(255, 107, 53, 0); } }
 
-button:focus-visible, a:focus-visible, input:focus-visible { outline-color: var(--foreground); }
-h1, h2, h3, .brand, .definition-text, .room-code { font-weight: 800; letter-spacing: -0.025em; }
+/* Dikeyde: ekranın ortasının biraz üstünde dursun; eğiklik yok, her şey düz */
+.hero, .game-screen { flex: 1 0 auto; justify-content: center; align-content: center; padding-block: 4.5rem 7rem; }
+.room-form, .join-form, .how-steps li, .player-slot, .score-entry { transform: none !important; }
+.room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form { transform: none; }
+.how-steps li:nth-child(n) { transform: none; }
+@media (max-width: 999px) { .hero, .game-screen { justify-content: flex-start; align-content: start; padding-block: 4.5rem var(--space-5); } }
 
-/* Logo */
-.brand { font-size: 1.375rem; font-weight: 800; letter-spacing: -0.03em; }
-.brand-mark { width: 2.25rem; border-radius: 0; }
-
-/* Düğmeler: basılabilir taş */
-.primary-button, .buzz-button, .answer-submit {
-  border: 0; border-radius: var(--radius); background: var(--accent); color: var(--on-accent);
-  box-shadow: 0 4px 0 var(--accent-deep); font-weight: 800;
-  transition: transform 0.08s ease-out, box-shadow 0.08s ease-out, background-color 0.12s linear;
+/* Oyuncular soru kartının altında, dört sütun; kart ve içindeki yazı düz */
+@media (min-width: 1000px) {
+  .game-screen { grid-template-columns: minmax(0, 1fr) !important; row-gap: var(--space-3) !important; }
+  .game-meta { grid-column: 1; grid-row: 1; }
+  .game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { grid-column: 1 !important; grid-row: 2 !important; margin: 0 var(--space-4) var(--space-4) 0; }
+  .game-screen > .score-bar { grid-column: 1 !important; grid-row: 3 !important; grid-template-columns: repeat(4, minmax(0, 1fr)) !important; margin-top: var(--space-3); }
+  .game-screen > .score-bar::before { content: none; }
 }
-.primary-button:hover:not(:disabled), .buzz-button:hover:not(:disabled), .answer-submit:hover:not(:disabled) { background: #ff7d4f; }
-.primary-button:active:not(:disabled), .buzz-button:active:not(:disabled), .answer-submit:active:not(:disabled) { transform: translateY(3px); box-shadow: 0 1px 0 var(--accent-deep); }
-.primary-button:disabled, .buzz-button:disabled, .answer-submit:disabled { opacity: 0.5; }
-.secondary-button, .copy-button { border: 2px solid var(--foreground); border-radius: var(--radius); background: var(--surface); box-shadow: 0 3px 0 var(--foreground); }
-.secondary-button:hover:not(:disabled), .copy-button:hover:not(:disabled) { border-color: var(--foreground); background: var(--cell); }
-.ready-button.is-ready { border-color: var(--foreground); background: var(--foreground); color: var(--background); box-shadow: 0 3px 0 #0e0c2e; }
-.connection-pill, .connection-pill span { border-radius: 999px; }
-
-/* Giriş alanları */
-.room-form input, .join-form input, .answer-input { border: 2px solid var(--foreground); border-radius: var(--radius); background: var(--surface); }
-
-/* Kartlar */
-.room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form,
-.room-panel:has(.room-code-card) .player-slot {
-  border: 0; border-radius: 24px; background: var(--surface); box-shadow: 0 6px 0 var(--line);
+@media (max-width: 999px) { .game-screen > .score-bar { order: 1; margin-top: var(--space-2); } }
+.question-card, .question-card * { transform: none; }
+@media (max-width: 999px) {
+  .game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { grid-row: 2 !important; }
+  .game-screen > .score-bar { grid-row: 3 !important; }
 }
-.room-panel:has(.room-code-card) .room-code-card { border-bottom: 2px dashed var(--line); }
-.player-avatar { border-radius: var(--radius); background: var(--cell); border-color: var(--line); }
-.player-avatar.is-host { border-color: var(--accent-deep); background: var(--accent); color: var(--foreground); }
-.player-status.is-ready { color: var(--mint-deep); }
-.how-steps li::before { color: var(--accent-deep); font-weight: 800; }
-dialog { border: 0; border-radius: 24px; background: var(--surface); box-shadow: 0 8px 0 var(--line); }
-.feedback, .error-feedback, .success-feedback { border-radius: var(--radius); box-shadow: 0 6px 20px rgba(30, 27, 75, 0.14); }
-.error-feedback { border-color: #b3261e; color: #b3261e; }
-.success-feedback { border-color: var(--mint); }
+/* "Bağlı" sayfanın sol alt köşesinde; içerik uzayınca onunla birlikte aşağı iner, üstüne binmez */
+body { position: relative; }
+@media (min-width: 761px) { .connection-pill { position: absolute; } }
 
-/* Oyun: puan tablosu */
-.game-topbar { border-bottom: 2px dashed var(--line); }
-.score-bar { gap: var(--space-2); }
-.score-entry, .game-screen > .score-bar .score-entry { margin: 0; border: 0; border-radius: var(--radius); background: var(--surface); box-shadow: 0 3px 0 var(--line); }
-.score-entry.is-active { background: var(--foreground); box-shadow: 0 3px 0 #0e0c2e; }
-.score-entry.is-active .score-name, .score-entry.is-active .score-value { color: var(--background); }
-@media (min-width: 1000px) { .game-screen > .score-bar { gap: var(--space-2); } }
+/* Oyun ekranlarında kartın üst kenarı hep aynı yerde: dikey ortalama yok, sabit üst boşluk */
+.game-screen { justify-content: start !important; align-content: start !important; padding-top: clamp(4.5rem, 14vh, 9rem) !important; }
 
-/* Oyun: harf taşları */
-.letter-row { gap: var(--space-2); }
-.letter-box { border: 0; border-radius: var(--radius); background: var(--surface); color: var(--foreground); box-shadow: 0 5px 0 var(--line); font-weight: 800; }
-.letter-box.is-open { background: var(--accent); color: var(--foreground); box-shadow: 0 5px 0 var(--accent-deep); }
-.letter-box.is-space { background: transparent; box-shadow: none; }
-.question-card.is-correct .letter-box:not(.is-space) { border: 0; background: var(--mint); color: var(--foreground); box-shadow: 0 5px 0 var(--mint-deep); }
-.metric-box { border: 2px solid var(--foreground); border-radius: var(--radius); background: var(--surface); }
-.points-box { background: var(--foreground); color: var(--background); box-shadow: 0 3px 0 #0e0c2e; }
-.question-card.is-correct .metric-box { border-color: var(--mint-deep); }
+/* ── 13. Süre halkası + puan taşı (kart köşelerinde) ve oyuncu taşları ── */
+.question-card { position: relative; padding-top: 5.75rem; }
+.question-side-info { position: absolute; top: var(--space-4); left: var(--space-4); right: var(--space-4); display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; pointer-events: none; }
+.question-side-info .metric-box { border: 0; padding: 0; min-width: 0; }
+.timer-box {
+  width: 3.75rem; height: 3.75rem; min-height: 0; border-radius: 50%;
+  background: radial-gradient(closest-side, var(--surface) 78%, transparent 80% 100%),
+    conic-gradient(var(--foreground) calc(var(--kalan, 1) * 360deg), var(--line) 0);
+  color: var(--foreground); font-size: 1.25rem;
+  transition: background 0.3s linear;
+}
+.timer-box.is-low {
+  background: radial-gradient(closest-side, var(--surface) 78%, transparent 80% 100%),
+    conic-gradient(var(--accent) calc(var(--kalan, 1) * 360deg), var(--line) 0);
+  color: var(--accent-deep);
+}
+.points-box { display: flex; flex-direction: column; justify-content: center; height: 3.75rem; padding: 0 var(--space-3) !important; border-radius: var(--radius); background: var(--foreground); color: var(--background); box-shadow: 0 4px 0 var(--foreground-deep); font-size: 1.375rem; line-height: 1; }
+.points-box small { margin-top: 3px; font-size: 0.625rem; font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; }
+.question-card.is-correct .timer-box { color: var(--mint-deep); }
 
-/* Oyun: harf seçme tahtası */
-.board-grid { gap: var(--space-2); border: 0; background: transparent; }
-.board-slot { border: 0; border-radius: 12px; background: var(--surface); color: var(--foreground); box-shadow: 0 4px 0 var(--line); }
-.board-slot.can-select { box-shadow: 0 4px 0 var(--accent); }
-.board-slot.can-select:hover, .board-slot.can-select:focus-visible { background: var(--accent); color: var(--foreground); box-shadow: 0 4px 0 var(--accent-deep); }
-.board-slot.is-resolved { background: #f2e3c6; color: var(--secondary); box-shadow: none; opacity: 1; }
-
-/* Yerleşim: içerik ekranın ortasında değil, üstte başlar */
-.hero, .hero.is-start, .hero.is-waiting { flex: 0 0 auto; align-items: stretch; justify-content: flex-start; padding-block: clamp(2rem, 9vh, 6rem) var(--space-5); }
-.hero.is-waiting { align-items: flex-start; }
-.game-screen { flex: 0 0 auto; justify-content: flex-start; align-content: start; padding-block: clamp(2rem, 9vh, 6rem) var(--space-5); }
-.app-shell:has(.game-screen) .topbar, .topbar { padding-block: var(--space-3) 0; }
-
-/* Sırası gelen oyuncu: lacivert dolgu, krem isim, mandalina puan */
-.score-entry.is-active, .game-screen > .score-bar .score-entry.is-active { background: var(--foreground); box-shadow: 0 3px 0 #0e0c2e; animation: none; outline: 3px solid var(--accent); outline-offset: 3px; }
-.score-entry.is-active .score-name { color: var(--background); font-weight: 700; }
+/* Oyuncu taşları (P1) */
+.score-bar { align-items: end; }
+.score-entry, .game-screen > .score-bar .score-entry {
+  flex-direction: column; justify-content: center; gap: var(--space-1); min-height: 0;
+  padding: var(--space-3); border-radius: 20px; outline: 0; background: var(--surface);
+  box-shadow: 0 5px 0 var(--line); transition: transform 0.2s ease-out;
+}
+.score-avatar { display: grid; width: 3.25rem; aspect-ratio: 1; place-items: center; margin-bottom: var(--space-1); border-radius: var(--radius); background: var(--cell); box-shadow: 0 4px 0 var(--line); color: var(--foreground); font-size: 1.625rem; font-weight: 800; line-height: 1; }
+.score-name { color: var(--secondary); font-size: 0.9375rem; font-weight: 700; }
+.score-value { font-size: 1.75rem; }
+.score-entry.is-active, .game-screen > .score-bar .score-entry.is-active { background: var(--foreground); box-shadow: 0 5px 0 var(--foreground-deep); outline: 0; transform: translateY(-10px) !important; }
+.score-entry.is-active .score-avatar { background: var(--accent); box-shadow: 0 4px 0 var(--accent-deep); }
+.score-entry.is-active .score-name { color: var(--background); }
 .score-entry.is-active .score-value { color: var(--accent); }
+.game-screen > .score-bar { margin-top: var(--space-4) !important; }
+@media (max-width: 760px) {
+  .question-card { padding-top: 5.25rem; }
+  .question-side-info { top: var(--space-3); left: var(--space-3); right: var(--space-3); }
+  .score-entry, .game-screen > .score-bar .score-entry { flex-direction: row; justify-content: flex-start; gap: var(--space-2); padding: var(--space-2); border-radius: 16px; }
+  .score-avatar { width: 2.25rem; margin: 0; font-size: 1.125rem; box-shadow: 0 3px 0 var(--line); }
+  .score-name { flex: 1; min-width: 0; font-size: 0.8125rem; }
+  .score-value { font-size: 1.25rem; }
+  .score-entry.is-active, .game-screen > .score-bar .score-entry.is-active { transform: none !important; }
+}
+
+/* ── 14. Sıkı düzen: soru + oyuncular küçük ekranda da tek bakışta sığsın ── */
+@media (min-width: 761px) {
+  .game-screen { padding-top: clamp(3.5rem, 9vh, 6.5rem) !important; padding-bottom: var(--space-5) !important; }
+  .question-card, .round-end-card, .board-card { padding: var(--space-4) var(--space-5) var(--space-4) !important; gap: var(--space-3) !important; border-radius: 24px; }
+  .question-card { padding-top: 4.25rem !important; }
+  .question-side-info { top: var(--space-3); left: var(--space-3); right: var(--space-3); }
+  .timer-box { width: 3.25rem; height: 3.25rem; font-size: 1.125rem; }
+  .points-box { height: 3.25rem; font-size: 1.25rem; }
+  .definition-text { font-size: clamp(1.5rem, 2.6vw, 2.125rem); }
+  .letter-box { width: clamp(2.25rem, 3.4vw, 3rem); font-size: clamp(1.25rem, 2vw, 1.75rem); }
+  .answer-form { margin-top: 0; }
+  .board-card::before { font-size: clamp(1.5rem, 2.6vw, 2.125rem); }
+  .board-slot { min-height: 3.75rem; }
+  .slot-letter { font-size: 1.5rem; }
+  .final-scores li { min-height: 3rem; }
+  .round-end-card h2 { font-size: clamp(2rem, 3.5vw, 2.75rem); }
+  .game-screen > .score-bar { margin-top: var(--space-3) !important; }
+  /* Kişi kartları P1 yapısında (dik), sadece daha küçük */
+  .score-entry, .game-screen > .score-bar .score-entry { gap: 2px; padding: var(--space-2) var(--space-3) var(--space-3); border-radius: 18px; }
+  .score-avatar { width: 2.5rem; margin-bottom: 2px; font-size: 1.25rem; box-shadow: 0 3px 0 var(--line); }
+  .score-name { font-size: 0.875rem; }
+  .score-value { font-size: 1.375rem; }
+  .score-entry.is-active, .game-screen > .score-bar .score-entry.is-active { transform: translateY(-6px) !important; }
+}
+@media (min-width: 761px) { .final-scores li { min-height: 2.6rem; } .round-end-card { gap: var(--space-2) !important; } }
+@media (min-width: 761px) and (max-height: 640px) { .game-screen { padding-top: 3.25rem !important; } .round-end-card .eyebrow { display: none; } }
+/* Soru kartı ferah kalsın */
+@media (min-width: 761px) {
+  .question-card { padding: 5.25rem var(--space-5) var(--space-5) !important; gap: var(--space-4) !important; }
+  .question-side-info { top: var(--space-4); left: var(--space-4); right: var(--space-4); }
+  .timer-box { width: 3.75rem; height: 3.75rem; font-size: 1.25rem; }
+  .points-box { height: 3.75rem; font-size: 1.375rem; }
+  .question-card .definition-text { font-size: clamp(1.75rem, 3vw, 2.5rem); }
+  .question-card .letter-box { width: clamp(2.5rem, 4vw, 3.5rem); font-size: clamp(1.5rem, 2.4vw, 2rem); }
+}
+
+/* Yüksek ekranlarda (laptop üstü) kartlar ferah: boşluklar ve taşlar büyür */
+@media (min-width: 761px) and (min-height: 860px) {
+  .game-screen { padding-top: clamp(4.5rem, 10vh, 7rem) !important; }
+  .board-card, .round-end-card { padding: var(--space-5) clamp(2.5rem, 4vw, 4rem) clamp(2.5rem, 4vw, 3.5rem) !important; gap: var(--space-5) !important; }
+  .question-card { padding: 6rem clamp(2.5rem, 4vw, 4rem) clamp(2.5rem, 4vw, 3.5rem) !important; gap: var(--space-5) !important; }
+  .board-card::before { font-size: clamp(2rem, 3vw, 2.75rem); }
+  .board-grid { gap: var(--space-3); }
+  .board-slot { min-height: 5.25rem; border-radius: 16px; }
+  .slot-letter { font-size: 2rem; }
+  .slot-points { font-size: 0.875rem; }
+  .question-card .definition-text { font-size: clamp(2rem, 3.2vw, 3rem); }
+  .question-card .letter-box { width: clamp(3rem, 4.4vw, 4.25rem); font-size: clamp(1.75rem, 2.6vw, 2.5rem); }
+  .question-card .answer-form { max-width: 44rem; }
+  .timer-box { width: 4.25rem; height: 4.25rem; font-size: 1.5rem; }
+  .points-box { height: 4.25rem; font-size: 1.625rem; }
+  .final-scores li { min-height: 3.5rem; }
+  .game-screen > .score-bar { margin-top: var(--space-5) !important; }
+  .score-entry, .game-screen > .score-bar .score-entry { padding: var(--space-3) var(--space-3) var(--space-4); }
+  .score-avatar { width: 3rem; font-size: 1.5rem; }
+  .score-value { font-size: 1.625rem; }
+}
+
+/* Orta yükseklik (ör. 1920×1080 ekran %125 ölçekte ≈ 1536×736) */
+@media (min-width: 761px) and (min-height: 700px) and (max-height: 859px) {
+  .game-screen { padding-top: 4.25rem !important; }
+  .board-card, .round-end-card { padding: var(--space-4) clamp(2rem, 3.5vw, 3.5rem) var(--space-5) !important; gap: var(--space-4) !important; }
+  .question-card { padding: 5.5rem clamp(2rem, 3.5vw, 3.5rem) var(--space-5) !important; gap: var(--space-4) !important; }
+  .board-card::before { font-size: clamp(1.875rem, 2.8vw, 2.5rem); }
+  .board-grid { gap: 0.75rem; }
+  .board-slot { min-height: 4.25rem; border-radius: 14px; }
+  .slot-letter { font-size: 1.75rem; }
+  .question-card .definition-text { font-size: clamp(1.875rem, 3vw, 2.75rem); }
+  .question-card .letter-box { width: clamp(2.75rem, 4.2vw, 3.75rem); font-size: clamp(1.625rem, 2.5vw, 2.25rem); }
+  .timer-box { width: 4rem; height: 4rem; font-size: 1.375rem; }
+  .points-box { height: 4rem; font-size: 1.5rem; }
+  .game-screen > .score-bar { margin-top: var(--space-4) !important; }
+  .score-avatar { width: 2.75rem; font-size: 1.375rem; }
+  .score-value { font-size: 1.5rem; }
+}
+
+/* ── 15. Soru kartı boyu sabit: uzun tanımda yazı küçülür, çok harfte kutular küçülür ── */
+.question-card { --tanim-h: 6rem; --kutu: 2.75rem; }
+.question-definition { display: flex; align-items: center; justify-content: center; height: var(--tanim-h); }
+.question-card .definition-text { max-width: 26ch; margin: 0 auto; font-size: calc(var(--tanim-h) / 2.3); line-height: 1.08; }
+.question-card .definition-text.is-medium { max-width: 32ch; font-size: calc(var(--tanim-h) / 3.2); }
+.question-card .definition-text.is-long { max-width: 40ch; font-size: calc(var(--tanim-h) / 3.6); letter-spacing: -0.015em; }
+.question-card .letter-row { min-height: calc(var(--kutu) + 6px); align-items: flex-end; flex-wrap: nowrap; }
+.question-card .letter-box { width: var(--kutu); font-size: calc(var(--kutu) * 0.56); }
+.question-card .letter-row.is-many { gap: 5px; }
+.question-card .letter-row.is-many .letter-box { width: calc(var(--kutu) * 0.74); font-size: calc(var(--kutu) * 0.42); border-radius: 10px; }
+.question-card .letter-box.is-space { width: calc(var(--kutu) * 0.3) !important; }
+.answer-area { display: flex; width: 100%; min-height: 3.75rem; flex-direction: column; align-items: center; justify-content: center; }
+.answer-area .answer-form, .answer-area .buzz-button { width: 100%; max-width: 40rem; margin: 0; }
+@media (max-width: 760px) {
+  .question-card { --tanim-h: 6.5rem; --kutu: 2.25rem; }
+  .question-card .letter-row.is-many { gap: 3px; }
+  .question-card .letter-row.is-many .letter-box { width: calc((100vw - 5rem) / 15 - 3px); }
+}
+@media (min-width: 761px) { .question-card { --tanim-h: 5.25rem; --kutu: 2.75rem; } }
+@media (min-width: 761px) and (min-height: 700px) { .question-card { --tanim-h: 6.25rem; --kutu: 3.5rem; } .answer-area { min-height: 4rem; } }
+@media (min-width: 761px) and (min-height: 860px) { .question-card { --tanim-h: 7rem; --kutu: 4rem; } }
+@media (max-width: 760px) {
+  .question-card { --tanim-h: 6rem; padding-top: 5rem !important; }
+  .question-card .definition-text, .question-card .definition-text.is-medium, .question-card .definition-text.is-long { max-width: none; }
+  .question-card .definition-text { font-size: 1.5rem; }
+  .question-card .definition-text.is-medium { font-size: 1.25rem; }
+  .question-card .definition-text.is-long { font-size: 1.0625rem; }
+}
+
+/* ── 16. Tüm oyun kartları aynı boyda: ekran geçişlerinde hiçbir şey kaymaz ── */
+.game-screen { --kart-h: 25.125rem; }
+@media (min-width: 761px) { .game-screen { --kart-h: 22.875rem; } }
+@media (min-width: 761px) and (min-height: 700px) { .game-screen { --kart-h: 25.125rem; } }
+@media (min-width: 761px) and (min-height: 860px) { .game-screen { --kart-h: 29.875rem; } }
+.game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card {
+  height: var(--kart-h); min-height: var(--kart-h); max-height: var(--kart-h); justify-content: center; animation: none;
+}
+.game-screen > .question-card { justify-content: flex-start; }
+/* İçerik yumuşakça belirsin ama kart yerinden oynamasın */
+@keyframes icerik-gir { from { opacity: 0; } to { opacity: 1; } }
+.game-screen > .board-card > *, .game-screen > .question-card > *, .game-screen > .round-end-card > * { animation: icerik-gir 0.25s ease-out; }
+/* Sonuçlar sabit kartın içine sığsın */
+.game-screen > .round-end-card { gap: 0.75rem !important; padding-block: var(--space-4) !important; }
+.round-end-card .eyebrow { margin-bottom: -0.5rem; }
+.round-end-card h2 { font-size: clamp(1.75rem, 3vw, 2.5rem) !important; }
+.round-end-card .final-scores { padding: var(--space-1) var(--space-4); }
+.round-end-card .final-scores li { min-height: 2.5rem !important; }
+@media (min-width: 761px) and (min-height: 860px) { .round-end-card .final-scores li { min-height: 3.25rem !important; } .game-screen > .round-end-card { gap: var(--space-3) !important; } }
+@media (max-width: 760px) { .round-end-card .final-scores li { min-height: 2.25rem !important; font-size: 0.9375rem; } .round-end-card .final-scores li:first-child { font-size: 1rem; } }
+
+/* 17. Kişi kartları daha dar, ortalı */
+@media (min-width: 761px) {
+  .game-screen > .score-bar {
+    grid-template-columns: repeat(4, 10.5rem) !important;
+    justify-content: center;
+    gap: var(--space-4) !important;
+  }
+}
+@media (min-width: 761px) and (min-height: 860px) {
+  .game-screen > .score-bar { grid-template-columns: repeat(4, 12rem) !important; }
+}
+
+/* 18. Cevap kutuları uzun kelimelerde de küçülmesin */
+.question-card .letter-row.is-many { gap: var(--space-2); }
+.question-card .letter-row.is-many .letter-box { width: var(--kutu); font-size: calc(var(--kutu) * 0.56); border-radius: 14px; }
+@media (max-width: 760px) {
+  .question-card .letter-row.is-many { flex-wrap: wrap; gap: 6px; row-gap: 8px; }
+  .question-card .letter-row.is-many .letter-box { width: var(--kutu); }
+}
+@media (max-width: 760px) {
+  .question-card .letter-row.is-many .letter-box.is-space { flex-basis: 100%; width: 100% !important; height: 0; min-height: 0; margin: 0; padding: 0; border: 0; box-shadow: none; }
+}
+
+/* 19. Harf kutuları biraz daha küçük */
+.question-card { --kutu: 2rem !important; }
+@media (min-width: 761px) { .question-card { --kutu: 2.375rem !important; } }
+@media (min-width: 761px) and (min-height: 700px) { .question-card { --kutu: 2.875rem !important; } }
+@media (min-width: 761px) and (min-height: 860px) { .question-card { --kutu: 3.25rem !important; } }
+.question-card .letter-box, .question-card .letter-row.is-many .letter-box { border-radius: 12px; }
+
+/* 20. Harf kutuları bir tık büyük + bilen kişiye uçan harfler */
+.question-card { --kutu: 2.25rem !important; }
+@media (min-width: 761px) { .question-card { --kutu: 2.625rem !important; } }
+@media (min-width: 761px) and (min-height: 700px) { .question-card { --kutu: 3.125rem !important; } }
+@media (min-width: 761px) and (min-height: 860px) { .question-card { --kutu: 3.625rem !important; } }
+.ucan-harf {
+  position: fixed;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  pointer-events: none;
+  animation: none !important;
+  will-change: transform, opacity;
+}
+.score-entry { position: relative; }
+.score-entry.is-kazandi { animation: kart-kazandi 0.5s ease-out; }
+.score-entry.is-kazandi .score-avatar { background: var(--mint); color: var(--foreground); box-shadow: 0 4px 0 var(--mint-deep); }
+@keyframes kart-kazandi {
+  0% { scale: 1; }
+  35% { scale: 1.08; }
+  100% { scale: 1; }
+}
+.puan-rozet {
+  position: absolute;
+  top: -0.75rem;
+  right: -0.5rem;
+  padding: 0.25rem 0.625rem;
+  border-radius: 999px;
+  background: var(--mint);
+  color: var(--foreground);
+  box-shadow: 0 3px 0 var(--mint-deep);
+  font-size: 0.9375rem;
+  font-weight: 800;
+  pointer-events: none;
+  animation: rozet-cik 1.4s ease-out forwards;
+}
+@keyframes rozet-cik {
+  0% { opacity: 0; transform: translateY(8px) scale(0.6); }
+  15% { opacity: 1; transform: translateY(0) scale(1.1); }
+  25% { transform: scale(1); }
+  80% { opacity: 1; transform: translateY(-6px); }
+  100% { opacity: 0; transform: translateY(-14px); }
+}
+.letter-box.ucan-harf, .letter-box.is-open.ucan-harf { background: var(--mint) !important; color: var(--foreground) !important; box-shadow: 0 4px 0 var(--mint-deep) !important; font-weight: 800; line-height: 1; }
+
+/* 21. Karşılama ekranında logo içeride, büyük; diğer ekranlarda köşede */
+.app-shell:has(.hero.is-start) .topbar {
+  position: static;
+  padding-top: calc(env(safe-area-inset-top) + clamp(1rem, 4.5vh, 3rem));
+}
+.app-shell:has(.hero.is-start) .brand { gap: var(--space-3); font-size: clamp(2rem, 3.2vw, 2.75rem); }
+.app-shell:has(.hero.is-start) .brand-mark { width: clamp(3rem, 4.6vw, 4rem); }
+.app-shell:has(.hero.is-start) .hero.is-start { padding-block: clamp(0.75rem, 3vh, 2rem) clamp(1rem, 3vh, 2rem); }
+
+/* 22. Karşılama: yeni slogan ve harfleri teker teker değişen büyük logo */
+.room-panel:has(.room-form) .panel-heading h2 em { font-style: normal; color: var(--accent); }
+.hero.is-start .panel-heading { position: relative; }
+.logo-karisik {
+  --boy: clamp(6rem, 8.5vw, 8rem);
+  --ara: calc(var(--boy) * 0.1);
+  position: absolute;
+  top: 50%;
+  right: clamp(0rem, 3vw, 3rem);
+  width: calc(var(--boy) * 2 + var(--ara));
+  height: calc(var(--boy) * 2.08 + var(--ara));
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.lk-kutu { position: absolute; top: 0; left: 0; width: var(--boy); }
+.lk-kutu-2 { left: calc(var(--boy) + var(--ara)); }
+.lk-kutu-3 { top: calc(var(--boy) + var(--ara)); }
+.lk-kutu-4 { top: calc(var(--boy) + var(--ara)); left: calc(var(--boy) + var(--ara)); transform: rotate(-14deg); }
+.lk-kutu svg { display: block; width: 100%; height: auto; }
+.lk-kutu path { opacity: 0; transition: opacity 0.45s ease; }
+.lk-kutu path.acik { opacity: 1; }
+@media (max-width: 760px) { .logo-karisik { display: none; } }
+
+/* 23. Karşılama: köşedeki logo yok, büyük logonun solunda "harfiyen" yazısı */
+.app-shell:has(.hero.is-start) .topbar { display: none; }
+.app-shell:has(.hero.is-start) .hero.is-start { padding-top: clamp(2rem, 9vh, 5rem); }
+.logo-karisik { width: auto; height: auto; display: flex; flex-direction: row; align-items: center; gap: calc(var(--boy) * 0.22); }
+.lk-kutular { position: relative; flex: none; width: calc(var(--boy) * 2 + var(--ara)); height: calc(var(--boy) * 2.08 + var(--ara)); }
+.lk-yazi { margin: 0; color: var(--foreground); font-size: calc(var(--boy) * 0.5); font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
+@media (max-width: 760px) {
+  .logo-karisik { display: none; }
+  .app-shell:has(.hero.is-start) .topbar { display: flex; position: static; padding-top: calc(env(safe-area-inset-top) + 1.5rem); }
+  .app-shell:has(.hero.is-start) .hero.is-start { padding-top: var(--space-4); }
+}
+
+/* 24. Karşılama logo bloğu: daha küçük, yazı ve taşlar bitişik, formlara taşmaz */
+.logo-karisik { --boy: clamp(4.25rem, 5.4vw, 5.75rem); gap: calc(var(--boy) * 0.2); right: 0; }
+.lk-yazi { font-size: calc(var(--boy) * 0.56); }
+
+/* 25. Karşılama: sol üst köşede sadece "harfiyen" yazısı, sağda yalnız karışan logo */
+@media (min-width: 761px) {
+  .app-shell:has(.hero.is-start) .topbar { display: flex; position: absolute; top: calc(env(safe-area-inset-top) + var(--space-4)); left: var(--space-5); padding: 0; }
+  .app-shell:has(.hero.is-start) .brand { font-size: 1.875rem; }
+  .app-shell:has(.hero.is-start) .brand-mark { display: none; }
+}
+.lk-yazi { display: none; }
+.logo-karisik { --boy: clamp(4.75rem, 6.4vw, 6.75rem); right: clamp(0rem, 2vw, 2rem); }
+
+/* 26. Karşılama: tek isim alanı; katılma kartında sadece oda kodu */
+.join-form { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row; }
