@@ -17,13 +17,15 @@ public sealed class RoomRegistry
 
     // Oyun kuralları
     private const int TotalRounds = 2;               // 1. Tur: 4-8 harf, 2. Tur: 9-15 harf
-    private const int QuestionDurationSeconds = 60;   // Kelime başına toplam süre
-    private const int TurnDurationSeconds = 20;       // Sıradaki oyuncunun cevap süresi
+    private const int QuestionDurationSeconds = 60;   // Kelime başına genel süre (biri cevap verirken durur)
+    private const int TurnDurationSeconds = 10;       // Sıradaki oyuncunun cevap süresi
     private const int ButtonDurationSeconds = 10;     // Butona basanın cevap süresi
-    private const int FirstRevealDelaySeconds = 15;   // İlk harf açılma süresi
-    private const int RevealIntervalSeconds = 5;      // Sonraki harfler arası süre
+    private const int LastRevealWeight = 3;           // Harf aralıklarının hızlanması: küçüldükçe son harfler daha hızlı açılır
     private const int ResultDisplaySeconds = 4;       // Doğru cevabın ekranda kalma süresi
     private const int PointsPerClosedLetter = 10;     // Kapalı harf × 10 = puan
+
+    /// <summary>Oda sahibi bu süre boyunca bağlı değilse ayrılmış sayılır. Sayfa yenileme ve kısa kopmalar odayı kapatmaz.</summary>
+    public static readonly TimeSpan HostAbsenceLimit = TimeSpan.FromMinutes(3);
 
     private readonly ConcurrentDictionary<string, RoomState> _rooms = new();
     private readonly QuestionBank _questionBank;
@@ -35,14 +37,14 @@ public sealed class RoomRegistry
 
     // ─── Lobi ────────────────────────────────────────────────────────────────
 
-    public RoomMembership CreateRoom(string playerName)
+    public RoomMembership CreateRoom(string playerName, string? character = null)
     {
         var name = ValidatePlayerName(playerName);
 
         for (var attempt = 0; attempt < MaxRoomCodeAttempts; attempt++)
         {
             var code = GenerateRoomCode();
-            var registration = CreatePlayer(name, isHost: true);
+            var registration = CreatePlayer(name, isHost: true, character);
             var player = registration.Player;
             var room = new RoomState(code, [player]);
 
@@ -55,7 +57,7 @@ public sealed class RoomRegistry
         throw new InvalidOperationException("Oda kodu oluşturulamadı. Lütfen tekrar deneyin.");
     }
 
-    public RoomMembership JoinRoom(string roomCode, string playerName)
+    public RoomMembership JoinRoom(string roomCode, string playerName, string? character = null)
     {
         var name = ValidatePlayerName(playerName);
         var room = FindRoom(roomCode);
@@ -72,7 +74,7 @@ public sealed class RoomRegistry
                 throw new InvalidOperationException("Bu oda dolu.");
             }
 
-            var registration = CreatePlayer(name, isHost: false);
+            var registration = CreatePlayer(name, isHost: false, character);
             var player = registration.Player;
             room.Players.Add(player);
             return CreateMembership(room, player, registration.Token);
@@ -106,6 +108,7 @@ public sealed class RoomRegistry
             }
 
             player.ConnectionIds.Add(connectionId);
+            UpdateHostPresence(room);
             return CreateRoomSnapshot(room);
         }
     }
@@ -144,7 +147,8 @@ public sealed class RoomRegistry
                 if (room.Players.Any(p => p.Name == candidateName))
                     continue;
 
-                var reg = CreatePlayer(candidateName, isHost: false, isBot: true);
+                var reg = CreatePlayer(
+                    candidateName, isHost: false, RandomCharacter(room.Players), isBot: true);
                 var botPlayer = reg.Player;
                 botPlayer.IsReady = true;
                 botPlayer.ConnectionIds.Add("bot-conn-" + botPlayer.Id);
@@ -170,8 +174,107 @@ public sealed class RoomRegistry
                 return null;
             }
 
+            UpdateHostPresence(room);
             return CreateRoomSnapshot(room);
         }
+    }
+
+    // ─── Odadan Ayrılma ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Oyuncuyu odadan çıkarır. Oda sahibi ayrılırsa oda herkes için kapanır.
+    /// Oyun bittiyse oda değişmez, kalanlar sonuçlara bakmaya devam eder.
+    /// </summary>
+    public LeaveResult LeaveRoom(string roomCode, Guid playerId)
+    {
+        var room = FindRoom(roomCode);
+
+        lock (room.SyncRoot)
+        {
+            var player = FindPlayer(room, playerId);
+            var game = room.Game;
+
+            if (game?.Phase == GamePhase.GameOver)
+                return new LeaveResult(player.Name, false, null, null);
+
+            if (player.IsHost)
+            {
+                RemoveRoom(room.Code);
+                return new LeaveResult(player.Name, true, null, null);
+            }
+
+            if (game is not null)
+                RemoveFromGame(game, playerId, DateTime.UtcNow);
+            room.Players.Remove(player);
+
+            return new LeaveResult(
+                player.Name,
+                false,
+                CreateRoomSnapshot(room),
+                game is null ? null : CreateGameSnapshot(room, game));
+        }
+    }
+
+    /// <summary>Oda sahibi şu an bağlı değilse bağlantısının koptuğu an, bağlıysa null.</summary>
+    public DateTime? GetHostAbsentSince(string roomCode)
+    {
+        if (!_rooms.TryGetValue(NormalizeRoomCode(roomCode), out var room))
+            return null;
+
+        lock (room.SyncRoot)
+        {
+            return room.HostAbsentSince;
+        }
+    }
+
+    /// <summary>Oda sahibi verilen andan beri hiç dönmediyse odayı kapatır. Oda kapandıysa true döner.</summary>
+    public bool CloseIfHostStillAbsent(string roomCode, DateTime absentSince)
+    {
+        if (!_rooms.TryGetValue(NormalizeRoomCode(roomCode), out var room))
+            return false;
+
+        lock (room.SyncRoot)
+        {
+            return room.HostAbsentSince == absentSince
+                && room.Game?.Phase != GamePhase.GameOver
+                && RemoveRoom(room.Code);
+        }
+    }
+
+    private static void UpdateHostPresence(RoomState room)
+    {
+        var isHostConnected = room.Players.Any(p => p.IsHost && p.ConnectionIds.Count > 0);
+        room.HostAbsentSince = isHostConnected ? null : room.HostAbsentSince ?? DateTime.UtcNow;
+    }
+
+    /// <summary>Ayrılan oyuncuyu sıradan çıkarır; cevap hakkı ondaysa soru diğer oyuncularla devam eder.</summary>
+    private static void RemoveFromGame(GameState game, Guid playerId, DateTime now)
+    {
+        var index = game.PlayerOrder.IndexOf(playerId);
+        var isTurnPlayer = index == game.TurnPlayerIndex;
+
+        if (game.Phase == GamePhase.TurnActive && isTurnPlayer)
+        {
+            EndAnswerTime(game, now);
+            game.Phase = GamePhase.ButtonRace;
+            game.PhaseDeadline = NextRevealAt(game);
+        }
+        else if (game.Phase == GamePhase.Answering && game.WhoPressed == playerId)
+        {
+            EndAnswerTime(game, now);
+            game.Phase = GamePhase.LetterReveal;
+            game.PhaseDeadline = NextRevealAt(game);
+            game.WhoPressed = null;
+        }
+
+        game.PlayerOrder.RemoveAt(index);
+
+        // Seçim sırası ondaysa hemen sonraki oyuncuya geçer. Soru sürüyorsa sıra soru bitince
+        // bir ilerleyeceği için bir geriden başlatılır, böylece kimse atlanmaz.
+        if (index < game.TurnPlayerIndex || (isTurnPlayer && game.Phase != GamePhase.SelectingQuestion))
+            game.TurnPlayerIndex--;
+        var count = game.PlayerOrder.Count;
+        game.TurnPlayerIndex = (game.TurnPlayerIndex + count) % count;
     }
 
     // ─── Oyun Başlatma ───────────────────────────────────────────────────────
@@ -274,6 +377,8 @@ public sealed class RoomRegistry
             var normalizedCorrect = NormalizeAnswer(question.Answer);
             var correct = normalizedCorrect == normalizedGiven;
 
+            EndAnswerTime(game, DateTime.UtcNow);
+
             if (correct)
             {
                 var slot = game.CurrentSlotIndex.HasValue
@@ -303,14 +408,14 @@ public sealed class RoomRegistry
                 {
                     // Sıradaki oyuncu bilemedi -> Butona basma yarışı başlar
                     game.Phase = GamePhase.ButtonRace;
-                    game.PhaseDeadline = DateTime.UtcNow.AddSeconds(FirstRevealDelaySeconds);
+                    game.PhaseDeadline = NextRevealAt(game);
                     game.WhoPressed = null;
                 }
                 else
                 {
                     // Butona basan bilemedi -> Butonlar tekrar açılır, harf açma sayacı devam eder
                     game.Phase = GamePhase.LetterReveal;
-                    game.PhaseDeadline = DateTime.UtcNow.AddSeconds(RevealIntervalSeconds);
+                    game.PhaseDeadline = NextRevealAt(game);
                     game.WhoPressed = null;
                 }
 
@@ -335,7 +440,7 @@ public sealed class RoomRegistry
 
             game.Phase = GamePhase.Answering;
             game.WhoPressed = playerId;
-            game.PhaseDeadline = DateTime.UtcNow.AddSeconds(ButtonDurationSeconds);
+            StartAnswerTime(game, DateTime.UtcNow, ButtonDurationSeconds);
             return CreateGameSnapshot(room, game);
         }
     }
@@ -393,26 +498,28 @@ public sealed class RoomRegistry
                     break;
 
                 case GamePhase.TurnActive:
-                    // Sıradaki oyuncunun 20 sn doldu -> Buton basma yarışı
+                    // Sıradaki oyuncunun 10 sn doldu -> Buton basma yarışı
+                    EndAnswerTime(game, now);
                     game.Phase = GamePhase.ButtonRace;
-                    game.PhaseDeadline = DateTime.UtcNow.AddSeconds(FirstRevealDelaySeconds);
+                    game.PhaseDeadline = NextRevealAt(game);
                     game.WhoPressed = null;
                     break;
 
                 case GamePhase.ButtonRace:
-                    // 15 sn kimse basmadı -> Rastgele ilk harfi aç
+                    // İlk harfin zamanı geldi, kimse basmadı -> Rastgele ilk harfi aç
                     RevealRandomLetter(room, game);
                     break;
 
                 case GamePhase.LetterReveal:
-                    // 5 sn kimse basmadı -> Rastgele bir harf daha aç
+                    // Sıradaki harfin zamanı geldi -> Rastgele bir harf daha aç
                     RevealRandomLetter(room, game);
                     break;
 
                 case GamePhase.Answering:
                     // Butona basan 10 sn içinde cevap vermedi -> Harf açmaya devam
+                    EndAnswerTime(game, now);
                     game.Phase = GamePhase.LetterReveal;
-                    game.PhaseDeadline = DateTime.UtcNow.AddSeconds(RevealIntervalSeconds);
+                    game.PhaseDeadline = NextRevealAt(game);
                     game.WhoPressed = null;
                     break;
             }
@@ -433,7 +540,7 @@ public sealed class RoomRegistry
         game.CurrentSlotIndex = slot.SlotId;
         game.Phase = GamePhase.TurnActive;
         game.QuestionDeadline = startedAt.AddSeconds(QuestionDurationSeconds);
-        game.PhaseDeadline = startedAt.AddSeconds(TurnDurationSeconds);
+        StartAnswerTime(game, startedAt, TurnDurationSeconds);
         game.WhoPressed = null;
         game.LastResult = null;
 
@@ -441,9 +548,30 @@ public sealed class RoomRegistry
         _questionBank.MarkAsked(slot.Question.Answer, startedAt);
     }
 
+    /// <summary>Bir oyuncu cevap verirken yalnızca kendi süresi işler, kelimenin genel süresi durur.</summary>
+    private static bool IsAnswerTime(GameState game) =>
+        game.Phase is GamePhase.TurnActive or GamePhase.Answering;
+
+    /// <summary>Kişisel cevap süresini başlatır ve genel süreyi aynı miktarda ileri atarak durdurur.</summary>
+    private static void StartAnswerTime(GameState game, DateTime now, int seconds)
+    {
+        game.PhaseDeadline = now.AddSeconds(seconds);
+        game.QuestionDeadline += TimeSpan.FromSeconds(seconds);
+    }
+
+    /// <summary>
+    /// Kişisel cevap süresini bitirir. Kullanılmayan kısım genel süreden geri alınır, böylece genel süre
+    /// durduğu yerden devam eder. PhaseDeadline ve Phase değiştirilmeden önce çağrılmalıdır.
+    /// </summary>
+    private static void EndAnswerTime(GameState game, DateTime now)
+    {
+        game.QuestionDeadline -= game.PhaseDeadline - now;
+    }
+
     private static bool ExpireQuestionIfNeeded(GameState game, DateTime now)
     {
-        if (game.Phase is GamePhase.QuestionResult or GamePhase.RoundEnd or GamePhase.GameOver
+        if (IsAnswerTime(game)
+            || game.Phase is GamePhase.QuestionResult or GamePhase.RoundEnd or GamePhase.GameOver
             || game.QuestionDeadline is not DateTime deadline
             || now < deadline)
         {
@@ -460,6 +588,30 @@ public sealed class RoomRegistry
         game.WhoPressed = null;
         return true;
     }
+
+    /// <summary>
+    /// Sıradaki harfin açılacağı an. Harfler genel süreye giderek kısalan aralıklarla yayılır ve son harf
+    /// süre biterken açılır. Zaman QuestionDeadline'a göre hesaplandığından, biri cevap verirken harfler de durur.
+    /// </summary>
+    private static DateTime NextRevealAt(GameState game)
+    {
+        var question = game.CurrentQuestion;
+        if (question is null || game.QuestionDeadline is not DateTime deadline)
+            throw new InvalidOperationException("Harf açılacak aktif soru bulunamadı.");
+
+        var closed = question.ClosedLetterCount;
+        // Soru başlarken yalnızca seçilen harf açıktır
+        var closedAtStart = Math.Max(question.TotalLetters - 1, closed);
+        if (closed <= 1)
+            return deadline;
+
+        var remainingShare = RevealWeight(closed - 1) / RevealWeight(closedAtStart);
+        return deadline.AddSeconds(-QuestionDurationSeconds * remainingShare);
+    }
+
+    /// <summary>Son n harfin aralıklarının toplam ağırlığı: 3 + 4 + 5 + ...</summary>
+    private static double RevealWeight(int letters) =>
+        letters * (LastRevealWeight + (letters - 1) / 2.0);
 
     private static void RevealRandomLetter(RoomState room, GameState game)
     {
@@ -487,7 +639,7 @@ public sealed class RoomRegistry
         }
 
         game.Phase = GamePhase.LetterReveal;
-        game.PhaseDeadline = DateTime.UtcNow.AddSeconds(RevealIntervalSeconds);
+        game.PhaseDeadline = NextRevealAt(game);
         game.WhoPressed = null;
     }
 
@@ -522,7 +674,7 @@ public sealed class RoomRegistry
         else
         {
             // Sıra bir sonraki oyuncuya geçer ve panodan seçim beklenir
-            game.TurnPlayerIndex = (game.TurnPlayerIndex + 1) % room.Players.Count;
+            game.TurnPlayerIndex = (game.TurnPlayerIndex + 1) % game.PlayerOrder.Count;
             game.Phase = GamePhase.SelectingQuestion;
             game.PhaseDeadline = DateTime.UtcNow.AddSeconds(30); // 30 sn pano seçim süresi
         }
@@ -555,6 +707,34 @@ public sealed class RoomRegistry
         }
     }
 
+    // ─── Hata Bildirimi ──────────────────────────────────────────────────────
+
+    /// <summary>
+    /// Bildirilecek soruyu verir. Yalnızca bu turda sorulmuş kutular bildirilebilir.
+    /// Bir oyuncunun aynı soruya ikinci bildirimi ilkinin yerine geçer.
+    /// </summary>
+    public ReportTarget GetReportTarget(string roomCode, Guid playerId, int round, int slotId)
+    {
+        var room = FindRoom(roomCode);
+        lock (room.SyncRoot)
+        {
+            var game = RequireGame(room);
+            var player = FindPlayer(room, playerId);
+            var slot = game.Round == round
+                ? game.BoardSlots.FirstOrDefault(s => s.SlotId == slotId)
+                : null;
+            if (slot is null || !(slot.IsResolved || slot.SlotId == game.CurrentSlotIndex))
+                throw new InvalidOperationException("Bu soru artık oyunda değil.");
+
+            return new ReportTarget(
+                $"oda:{playerId:N}:{round}:{slotId}",
+                slot.Question.Definition,
+                slot.Question.Answer,
+                player.Name,
+                room.Code);
+        }
+    }
+
     // ─── Snapshot Üretimi ────────────────────────────────────────────────────
 
     private static RoomSnapshot CreateRoomSnapshot(RoomState room)
@@ -567,7 +747,8 @@ public sealed class RoomRegistry
                 player.IsHost,
                 player.IsReady,
                 player.ConnectionIds.Count > 0,
-                player.IsAdmin))
+                player.IsAdmin,
+                player.Character))
             .ToArray();
 
         return new RoomSnapshot(room.Code, RoomCapacity, players);
@@ -595,7 +776,10 @@ public sealed class RoomRegistry
                 currentQ.TotalLetters);
         }
 
-        var countdownDeadline = game.QuestionDeadline ?? game.PhaseDeadline;
+        // Biri cevap verirken onun süresi, diğer anlarda kelimenin genel süresi gösterilir
+        var countdownDeadline = IsAnswerTime(game)
+            ? game.PhaseDeadline
+            : game.QuestionDeadline ?? game.PhaseDeadline;
         var secondsLeft = Math.Max(0, (int)Math.Ceiling((countdownDeadline - DateTime.UtcNow).TotalSeconds));
 
         var scores = room.Players
@@ -695,7 +879,35 @@ public sealed class RoomRegistry
         });
     }
 
-    private static PlayerRegistration CreatePlayer(string name, bool isHost, bool isBot = false)
+    // İstemcideki Karakter.tsx listeleriyle aynı olmalı: hayvan sayısı, sonra baş/göz/boyun aksesuarları ("yok" dahil)
+    private static readonly int[] CharacterOptionCounts = [16, 9, 7, 6];
+
+    private static bool IsValidCharacter(string? character)
+    {
+        if (character is null || character.Length > 11)
+            return false;
+
+        var parts = character.Split('-');
+        return parts.Length == CharacterOptionCounts.Length
+            && parts.Zip(CharacterOptionCounts).All(pair =>
+                pair.First.Length is 1 or 2
+                && pair.First.All(char.IsAsciiDigit)
+                && int.Parse(pair.First) < pair.Second);
+    }
+
+    /// <summary>Botlar için odada kullanılmayan bir hayvan ve rastgele aksesuarlar.</summary>
+    private static string RandomCharacter(IEnumerable<PlayerState> players)
+    {
+        var used = players.Select(p => p.Character?.Split('-')[0]).ToHashSet();
+        var free = Enumerable.Range(0, CharacterOptionCounts[0])
+            .Where(animal => !used.Contains(animal.ToString()))
+            .ToArray();
+        var accessories = CharacterOptionCounts.Skip(1).Select(count => Random.Shared.Next(count));
+        return string.Join('-', accessories.Prepend(free[Random.Shared.Next(free.Length)]));
+    }
+
+    private static PlayerRegistration CreatePlayer(
+        string name, bool isHost, string? character, bool isBot = false)
     {
         var token = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
             .TrimEnd('=')
@@ -710,7 +922,10 @@ public sealed class RoomRegistry
                 isHost,
                 string.Equals(name, "admin", StringComparison.OrdinalIgnoreCase),
                 isBot,
-                tokenHash),
+                tokenHash)
+            {
+                Character = IsValidCharacter(character) ? character : null
+            },
             token);
     }
 
@@ -761,7 +976,7 @@ public sealed class RoomRegistry
             var persisted = new PersistedRoom(
                 room.Code,
                 room.Players.Select(p => new PersistedPlayer(
-                    p.Id, p.Name, p.IsHost, p.IsAdmin, p.IsBot, p.TokenHash, p.IsReady)).ToList(),
+                    p.Id, p.Name, p.IsHost, p.IsAdmin, p.IsBot, p.TokenHash, p.IsReady, p.Character)).ToList(),
                 game is null
                     ? null
                     : new PersistedGame(
@@ -800,7 +1015,8 @@ public sealed class RoomRegistry
         {
             var player = new PlayerState(p.Id, p.Name, p.IsHost, p.IsAdmin, p.IsBot, p.TokenHash)
             {
-                IsReady = p.IsReady
+                IsReady = p.IsReady,
+                Character = p.Character
             };
             if (p.IsBot)
                 player.ConnectionIds.Add("bot-conn-" + p.Id);
@@ -896,7 +1112,8 @@ public sealed class RoomRegistry
     private sealed record PersistedRoom(string Code, List<PersistedPlayer> Players, PersistedGame? Game);
 
     private sealed record PersistedPlayer(
-        Guid Id, string Name, bool IsHost, bool IsAdmin, bool IsBot, byte[] TokenHash, bool IsReady);
+        Guid Id, string Name, bool IsHost, bool IsAdmin, bool IsBot, byte[] TokenHash, bool IsReady,
+        string? Character = null);
 
     private sealed record PersistedGame(
         int Round,
@@ -933,6 +1150,8 @@ public sealed class RoomRegistry
         public bool IsLoopRunning { get; set; }
         // Geri yüklenen oyunlarda, son kaydın zamanı. İlk oyuncu bağlanınca süreler bu kadar ileri kaydırılır.
         public DateTime? SuspendedAt { get; set; }
+        // Oda sahibinin son bağlantısının koptuğu an; bağlıyken null
+        public DateTime? HostAbsentSince { get; set; }
     }
 
     private sealed class GameState
@@ -1079,6 +1298,7 @@ public sealed class RoomRegistry
         public bool IsBot { get; } = isBot;
         public byte[] TokenHash { get; } = tokenHash;
         public bool IsReady { get; set; }
+        public string? Character { get; init; }
         public HashSet<string> ConnectionIds { get; } = [];
     }
 

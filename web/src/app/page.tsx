@@ -6,10 +6,19 @@ import {
   HubConnectionState,
 } from "@microsoft/signalr";
 import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
-import LogoKarisik from "./LogoKarisik";
+import Antrenman from "./Antrenman";
+import { findLineBreaks } from "./harfler";
+import GeriDugmesi from "./GeriDugmesi";
+import HataBildir from "./HataBildir";
+import Karakter, { HAYVANLAR, karakterOku, karakterYaz, type KarakterSecimi } from "./Karakter";
+import KarakterSec from "./KarakterSec";
+import ModSecimi, { Taslar } from "./ModSecimi";
+import NasilOynanir from "./NasilOynanir";
+import OdadanAyril, { OdaKapandi } from "./OdadanAyril";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5079";
 const MEMBERSHIP_STORAGE_KEY = "harfiyen.room-membership";
+const KARAKTER_STORAGE_KEY = "harfiyen.karakter";
 
 // ─── Tipler ───────────────────────────────────────────────────────────────────
 
@@ -21,6 +30,7 @@ type Player = {
   isReady: boolean;
   isConnected: boolean;
   isAdmin: boolean;
+  character?: string | null; // karakterYaz biçiminde; yoksa baş harf gösterilir
 };
 
 type RoomSnapshot = {
@@ -87,6 +97,19 @@ type GameSnapshot = {
   scores: ScoreDto[];
   board: BoardSlotDto[];
   lastResult: QuestionResultDto | null;
+  /** Sonuç ekranında: cevaptan hemen önceki harfler (kapalı: ""). Dönen kutunun ön yüzü buna göre çizilir. */
+  oncekiHarfler?: string[];
+};
+
+/** Ekrana en son gelen soru; harf seçme ekranında da "Hata bildir" ile bildirilebilir. */
+type SonSoru = { round: number; slotId: number; tanim: string };
+
+/** Doğru cevaptan sonra kazananın kartındaki puan toplama animasyonunun durumu. */
+type PuanAnimasyonu = {
+  anahtar: string;
+  asama: "rozet" | "toplaniyor" | "bitti";
+  biriken: number; // harfler karta ulaştıkça 0'dan artan "+ puan"
+  eklenen: number; // kazanılan puanın şu ana kadar toplama katılan kısmı
 };
 
 // ─── Parse yardımcıları ───────────────────────────────────────────────────────
@@ -260,6 +283,15 @@ function parseGameSnapshot(value: unknown): GameSnapshot | null {
 
 // ─── HTTP yardımcısı ──────────────────────────────────────────────────────────
 
+class IstekHatasi extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -270,7 +302,8 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
   });
   const contentType = response.headers.get("content-type");
 
-  if (!contentType?.includes("application/json")) {
+  // Sunucu hataları "application/problem+json" olarak gelir
+  if (!contentType || !/application\/(problem\+)?json/.test(contentType)) {
     throw new Error("Sunucudan beklenen biçimde yanıt alınamadı.");
   }
 
@@ -280,7 +313,7 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
       isRecord(payload) && typeof payload.detail === "string"
         ? payload.detail
         : "İstek tamamlanamadı.";
-    throw new Error(detail);
+    throw new IstekHatasi(detail, response.status);
   }
 
   return payload;
@@ -288,24 +321,11 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
 
 // ─── Ana bileşen ──────────────────────────────────────────────────────────────
 
-/** Harf kutuları satıra sığmayan cevaplarda, hangi boşluklarda alt satıra geçileceğini bulur (kelimeler bölünmez). */
-function findLineBreaks(letters: string[], maxPerLine: number): Set<number> {
-  const breaks = new Set<number>();
-  let lineStart = 0;
-  let lastSpace = -1;
-  letters.forEach((letter, i) => {
-    if (letter === " ") lastSpace = i;
-    else if (i - lineStart >= maxPerLine && lastSpace >= lineStart) {
-      breaks.add(lastSpace);
-      lineStart = lastSpace + 1;
-    }
-  });
-  return breaks;
-}
-
 export default function Home() {
   const [playerName, setPlayerName] = useState("");
+  const [ekran, setEkran] = useState<"secim" | "oyun" | "antrenman">("secim");
   const [roomCode, setRoomCode] = useState("");
+  const [karakter, setKarakter] = useState<KarakterSecimi>({ hayvan: 0, bas: 0, goz: 0, boyun: 0 });
   const [membership, setMembership] = useState<RoomMembership | null>(null);
   const [room, setRoom] = useState<RoomSnapshot | null>(null);
   const [game, setGame] = useState<GameSnapshot | null>(null);
@@ -313,6 +333,7 @@ export default function Home() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [notice, setNotice] = useState("");
+  const [kapanmaNedeni, setKapanmaNedeni] = useState("");
 
   // Hata ve bilgi bildirimleri sağ altta açılır, kısa süre sonra kendiliğinden kapanır
   useEffect(() => {
@@ -326,29 +347,77 @@ export default function Home() {
     return () => clearTimeout(t);
   }, [notice]);
   const [answerInput, setAnswerInput] = useState("");
+  const [sonSoru, setSonSoru] = useState<SonSoru | null>(null);
 
-  // Doğru cevapta harfler, bilen oyuncunun kartına uçar
+  // Doğru cevapta harfler bilen oyuncunun kartındaki "+ puan"a uçup onu artırır, sonra o puan toplama katılır, kart eski boyuna döner.
+  // Sunucu sonucu 4 sn gösterir; bütün sıra bu süreye sığmalı.
+  const [puanAnimasyonu, setPuanAnimasyonu] = useState<PuanAnimasyonu | null>(null);
   const ucusAnahtari =
     game?.phase === "QuestionResult" && game.lastResult?.isCorrect && game.lastResult.winnerPlayerName
       ? `${game.round}-${game.questionIndex}-${game.lastResult.winnerPlayerName}`
       : null;
   const kazananAdi = game?.lastResult?.winnerPlayerName ?? null;
   const kazanilanPuan = game?.lastResult?.earnedPoints ?? 0;
+  const kazananId = ucusAnahtari
+    ? game?.scores.find((s) => s.playerName === kazananAdi)?.playerId ?? null
+    : null;
+  const puanAnimi = ucusAnahtari && puanAnimasyonu?.anahtar === ucusAnahtari ? puanAnimasyonu : null;
+  // Sunucudan gelen puan kazanılanı zaten içerir; animasyon ekleyene kadar eski puan gösterilir
+  const bekleyenPuan = kazanilanPuan - (puanAnimi?.eklenen ?? 0);
   useEffect(() => {
-    if (!ucusAnahtari || !kazananAdi) return;
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!ucusAnahtari || !kazananId) return;
+    const azHareket = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const zamanlayicilar: number[] = [];
+    let kare = 0;
+    const sonra = (ms: number, is: () => void) => {
+      zamanlayicilar.push(window.setTimeout(is, ms));
+    };
+    const asamaGec = (asama: PuanAnimasyonu["asama"], eklenen: number, biriken = kazanilanPuan) =>
+      setPuanAnimasyonu({ anahtar: ucusAnahtari, asama, biriken, eklenen });
+    const puaniTopla = () => {
+      asamaGec("rozet", 0);
+      const bekle = azHareket ? 1000 : 450; // "240 + 60" okunabilsin
+      sonra(bekle, () => asamaGec("toplaniyor", 0));
+      sonra(bekle + 250, () => {
+        if (azHareket) {
+          asamaGec("toplaniyor", kazanilanPuan);
+          return;
+        }
+        const baslangic = performance.now();
+        const say = (simdi: number) => {
+          const oran = Math.min(1, Math.max(0, simdi - baslangic) / 400);
+          asamaGec("toplaniyor", Math.round(kazanilanPuan * oran));
+          if (oran < 1) kare = requestAnimationFrame(say);
+        };
+        kare = requestAnimationFrame(say);
+      });
+      sonra(bekle + 850, () => {
+        cancelAnimationFrame(kare);
+        asamaGec("bitti", kazanilanPuan);
+      });
+    };
     const ucanlar: HTMLElement[] = [];
     const gizlenenler: HTMLElement[] = [];
-    const zamanlayici = window.setTimeout(() => {
+    // "+ 0" harflerden önce açılır ki uçuş başlarken yeri belli olsun
+    if (!azHareket) sonra(550, () => asamaGec("rozet", 0, 0));
+    sonra(900, () => {
       const hedef = Array.from(document.querySelectorAll<HTMLElement>(".score-entry")).find(
-        (el) => el.dataset.oyuncu === kazananAdi,
+        (el) => el.dataset.oyuncu === kazananId,
       );
       const kutular = Array.from(
         document.querySelectorAll<HTMLElement>(".question-card .letter-box:not(.is-space)"),
       );
-      if (!hedef || kutular.length === 0) return;
-      const avatar = hedef.querySelector<HTMLElement>(".score-avatar") ?? hedef;
-      const h = avatar.getBoundingClientRect();
+      if (!hedef || kutular.length === 0 || azHareket) {
+        puaniTopla();
+        return;
+      }
+      // Uzun cevaplarda harfler daha sık uçar ki puan toplama süreye sığsın
+      const aralik = Math.min(55, 400 / kutular.length);
+      const varis =
+        hedef.querySelector<HTMLElement>(".eklenen-sayi") ??
+        hedef.querySelector<HTMLElement>(".score-value") ??
+        hedef;
+      const h = varis.getBoundingClientRect();
       const hx = h.left + h.width / 2;
       const hy = h.top + h.height / 2;
       let bitti = 0;
@@ -381,33 +450,24 @@ export default function Home() {
             },
             { transform: `translate(${dx}px, ${dy}px) scale(0.35) rotate(0deg)`, opacity: 0.2 },
           ],
-          { duration: 700, delay: i * 55, easing: "cubic-bezier(.45,0,.3,1)", fill: "forwards" },
+          { duration: 700, delay: i * aralik, easing: "cubic-bezier(.45,0,.3,1)", fill: "forwards" },
         );
         anim.onfinish = () => {
           kopya.remove();
           bitti += 1;
-          if (bitti === 1) hedef.classList.add("is-kazandi");
-          if (bitti === kutular.length) {
-            const rozet = document.createElement("span");
-            rozet.className = "puan-rozet";
-            rozet.textContent = `+${kazanilanPuan}`;
-            hedef.appendChild(rozet);
-            ucanlar.push(rozet);
-            window.setTimeout(() => {
-              hedef.classList.remove("is-kazandi");
-              rozet.remove();
-            }, 1400);
-          }
+          if (bitti === kutular.length) puaniTopla();
+          else asamaGec("rozet", 0, Math.round((kazanilanPuan * bitti) / kutular.length));
         };
       });
-    }, 900);
+    });
     return () => {
-      window.clearTimeout(zamanlayici);
+      zamanlayicilar.forEach((z) => window.clearTimeout(z));
+      cancelAnimationFrame(kare);
       ucanlar.forEach((el) => el.remove());
       gizlenenler.forEach((el) => (el.style.visibility = ""));
-      document.querySelectorAll(".score-entry.is-kazandi").forEach((el) => el.classList.remove("is-kazandi"));
+      setPuanAnimasyonu(null);
     };
-  }, [ucusAnahtari, kazananAdi, kazanilanPuan]);
+  }, [ucusAnahtari, kazananId, kazanilanPuan]);
   const hubRef = useRef<HubConnection | null>(null);
 
   // ─── Oturum geri yükleme ───────────────────────────────────────────────────
@@ -433,6 +493,18 @@ export default function Home() {
     }
   }, []);
 
+  const odadanCik = () => {
+    sessionStorage.removeItem(MEMBERSHIP_STORAGE_KEY);
+    setMembership(null); // bağlantıyı da kapatır
+    setRoom(null);
+    setGame(null);
+    setEkran("secim");
+    setSonSoru(null);
+    setConnectionState("Bağlanıyor");
+    setErrorMessage("");
+    setNotice("");
+  };
+
   // ─── SignalR bağlantısı ────────────────────────────────────────────────────
 
   useEffect(() => {
@@ -442,6 +514,13 @@ export default function Home() {
 
     let active = true;
     let connection: HubConnection | null = null;
+
+    const odaKapandi = (neden: string) => {
+      if (!active) return;
+      odadanCik();
+      setKapanmaNedeni(neden);
+    };
+    const odaArtikYok = (error: unknown) => error instanceof IstekHatasi && error.status === 404;
 
     const connectToRoom = async () => {
       try {
@@ -475,9 +554,25 @@ export default function Home() {
           }
         });
 
+        connection.on("RoomClosed", (neden: unknown) => {
+          odaKapandi(typeof neden === "string" ? neden : "Bu oda artık açık değil.");
+        });
+
+        connection.on("PlayerLeft", (ad: unknown) => {
+          if (active && typeof ad === "string") setNotice(`${ad} odadan ayrıldı.`);
+        });
+
         connection.on("GameUpdated", (payload: unknown) => {
           const updatedGame = parseGameSnapshot(payload);
           if (updatedGame) {
+            const { question, round, questionIndex } = updatedGame;
+            if (question) {
+              setSonSoru((onceki) =>
+                onceki?.round === round && onceki.slotId === questionIndex
+                  ? onceki
+                  : { round, slotId: questionIndex, tanim: question.definition },
+              );
+            }
             setGame((prevGame) => {
               if (
                 !prevGame ||
@@ -485,6 +580,15 @@ export default function Home() {
                 prevGame.phase !== updatedGame.phase
               ) {
                 setAnswerInput("");
+              }
+              if (updatedGame.phase === "QuestionResult" && prevGame) {
+                return {
+                  ...updatedGame,
+                  oncekiHarfler:
+                    prevGame.phase === "QuestionResult"
+                      ? prevGame.oncekiHarfler
+                      : prevGame.question?.letters,
+                };
               }
               return updatedGame;
             });
@@ -506,6 +610,10 @@ export default function Home() {
             if (error) {
               setErrorMessage(`Oda bağlantısı kesildi: ${error.message}`);
             }
+            // Oda biz bağlı değilken kapanmış olabilir
+            requestJson(`/api/rooms/${encodeURIComponent(membership.roomCode)}`).catch((hata) => {
+              if (odaArtikYok(hata)) odaKapandi("Bu oda artık açık değil.");
+            });
           }
         });
 
@@ -515,7 +623,9 @@ export default function Home() {
           setErrorMessage("");
         }
       } catch (error) {
-        if (active) {
+        if (odaArtikYok(error)) {
+          odaKapandi("Bu oda artık açık değil.");
+        } else if (active) {
           setConnectionState("Bağlantı kurulamadı");
           setErrorMessage(
             error instanceof Error
@@ -559,7 +669,7 @@ export default function Home() {
       const createdRoom = parseRoomMembership(
         await requestJson("/api/rooms", {
           method: "POST",
-          body: JSON.stringify({ playerName }),
+          body: JSON.stringify({ playerName, character: karakterYaz(karakter) }),
         }),
       );
       if (!createdRoom) {
@@ -596,7 +706,7 @@ export default function Home() {
           `/api/rooms/${encodeURIComponent(roomCode.trim())}/players`,
           {
             method: "POST",
-            body: JSON.stringify({ playerName: nameToUse }),
+            body: JSON.stringify({ playerName: nameToUse, character: karakterYaz(karakter) }),
           },
         ),
       );
@@ -734,6 +844,20 @@ export default function Home() {
     }
   };
 
+  const handleReportQuestion = async (soru: SonSoru, sebep: string, aciklama: string) => {
+    const connection = hubRef.current;
+    if (!connection || connection.state !== HubConnectionState.Connected) {
+      throw new Error("Bildirim için oda bağlantısı gerekli. Biraz sonra tekrar dene.");
+    }
+    try {
+      await connection.invoke("ReportQuestion", soru.round, soru.slotId, sebep, aciklama);
+    } catch (error) {
+      // SignalR, sunucunun mesajının başına kendi İngilizce açıklamasını ekler
+      const mesaj = error instanceof Error ? error.message.split("HubException: ")[1] : undefined;
+      throw new Error(mesaj ?? "Bildirim gönderilemedi. Biraz sonra tekrar dene.");
+    }
+  };
+
   const handleCopyCode = async () => {
     if (!room) return;
     try {
@@ -749,15 +873,21 @@ export default function Home() {
   };
 
   const handleLeaveRoom = async () => {
-    await hubRef.current?.stop();
-    hubRef.current = null;
-    sessionStorage.removeItem(MEMBERSHIP_STORAGE_KEY);
-    setMembership(null);
-    setRoom(null);
-    setGame(null);
-    setConnectionState("Bağlanıyor");
+    const connection = hubRef.current;
+    if (connection?.state === HubConnectionState.Connected) {
+      try {
+        await connection.invoke("LeaveRoom");
+      } catch (error) {
+        // Sunucuya ulaşılamasa da oyuncu odada kilitli kalmasın
+        console.warn("Odadan ayrılma sunucuya bildirilemedi:", error);
+      }
+    }
+    odadanCik();
+  };
+
+  const moduSec = () => {
     setErrorMessage("");
-    setNotice("");
+    setEkran("secim");
   };
 
   // ─── Hesaplanan değerler ───────────────────────────────────────────────────
@@ -772,6 +902,30 @@ export default function Home() {
       room.players.length === room.capacity &&
       room.players.every((player) => player.isReady),
   );
+
+  const oyunSuruyor = game !== null && game.phase !== "Lobby";
+  const yalnizMi = (room?.players.length ?? 0) <= 1;
+  const ayrilmaUyarisi = isHost
+    ? yalnizMi
+      ? null
+      : "Oda sahibi sensin. Sen ayrılınca oda kapanır ve herkes odadan düşer."
+    : oyunSuruyor
+      ? "Oyun başladığı için bu odaya geri dönemezsin. Diğerleri oyuna sensiz devam eder."
+      : null;
+  const ayrilDugmesi = (
+    <OdadanAyril
+      uyari={ayrilmaUyarisi}
+      onayYazisi={isHost ? "Ayrıl ve odayı kapat" : "Ayrıl"}
+      onAyril={handleLeaveRoom}
+    />
+  );
+
+  // Sonuç ekranı boyunca kartların yeri değişmesin: kazanan, eski puanının sırasında kalır
+  const oncekiPuan = (s: ScoreDto) => s.score - (s.playerId === kazananId ? kazanilanPuan : 0);
+  const koltuk = (s: ScoreDto) => room?.players.find((p) => p.id === s.playerId)?.seat ?? 0;
+  const kartSirasi = kazananId
+    ? [...(game?.scores ?? [])].sort((a, b) => oncekiPuan(b) - oncekiPuan(a) || koltuk(a) - koltuk(b))
+    : game?.scores ?? [];
 
   const isMyTurn = game?.activePlayerId === membership?.playerId;
   const letters = game?.question?.letters ?? [];
@@ -788,6 +942,10 @@ export default function Home() {
               Math.max(0, game.question.openCount - 1) * 10,
           )
         : 0;
+  // Biri cevap verirken sayaç onun süresini gösterir (sunucudaki sürelerle aynı olmalı)
+  const isAnswerTime = game?.phase === "TurnActive" || game?.phase === "Answering";
+  const timerTotal = isAnswerTime ? 10 : 60;
+
   const canPressButton =
     game !== null &&
     (game.phase === "ButtonRace" || game.phase === "LetterReveal") &&
@@ -824,22 +982,66 @@ export default function Home() {
             </span>
           </div>
 
+          <div className="oyun-araclari">
+            {sonSoru && sonSoru.round === game.round && (
+              <HataBildir soru={sonSoru} onGonder={handleReportQuestion} />
+            )}
+            {game.phase !== "GameOver" && ayrilDugmesi}
+          </div>
+
           {/* Puan tablosu */}
           <div className="score-bar">
-            {game.scores.map((s) => (
-              <div
-                key={s.playerId}
-                className={`score-entry ${s.playerId === membership?.playerId ? "is-me" : ""} ${s.playerId === game.activePlayerId ? "is-active" : ""}`}
-                aria-current={s.playerId === game.activePlayerId ? "true" : undefined}
-                data-oyuncu={s.playerName}
-              >
-                <span className="score-avatar" aria-hidden="true">
-                  {s.playerName.replace(/^Bot\s+/i, "").slice(0, 1).toLocaleUpperCase("tr-TR")}
-                </span>
-                <span className="score-name">{s.playerName}</span>
-                <span className="score-value">{s.score}</span>
-              </div>
-            ))}
+            {kartSirasi.map((s) => {
+              const kazandi = s.playerId === kazananId;
+              const oyuncu = room?.players.find((p) => p.id === s.playerId);
+              const hayvan = karakterOku(oyuncu?.character);
+              const asama = kazandi ? puanAnimi?.asama : undefined;
+              // Cevap verenin kartı, cevap verirken ve puanı eklenirken büyük ve lacivert durur
+              const puanAliyor = kazandi && asama !== "bitti";
+              const sirada = s.playerId === game.activePlayerId;
+              const cevapliyor =
+                puanAliyor || (sirada && (game.phase === "TurnActive" || game.phase === "Answering"));
+              return (
+                <div
+                  key={s.playerId}
+                  className={`score-entry ${s.playerId === membership?.playerId ? "is-me" : ""} ${sirada || puanAliyor ? "is-active" : ""} ${cevapliyor ? "is-cevapliyor" : ""} ${puanAliyor ? "is-kazandi" : ""}`}
+                  aria-current={sirada ? "true" : undefined}
+                  data-oyuncu={s.playerId}
+                >
+                  <span className="score-avatar" aria-hidden="true">
+                    {hayvan ? (
+                      <Karakter secim={hayvan} />
+                    ) : (
+                      s.playerName.replace(/^Bot\s+/i, "").slice(0, 1).toLocaleUpperCase("tr-TR")
+                    )}
+                  </span>
+                  <span className="score-name">
+                    {oyuncu?.isHost && (
+                      <svg className="sahip-taci" viewBox="0 0 21 17" role="img" aria-label="Oda sahibi">
+                        <title>Oda sahibi</title>
+                        <path d="M2 15V4l5 4 3.5-6L14 8l5-4v11z" />
+                      </svg>
+                    )}
+                    {s.playerName}
+                  </span>
+                  <span className="score-value">
+                    {kazandi ? s.score - bekleyenPuan : s.score}
+                    {(asama === "rozet" || asama === "toplaniyor") && kazanilanPuan > 0 && (
+                      <span className={`eklenen-puan ${asama === "toplaniyor" ? "is-toplaniyor" : ""}`}>
+                        +{" "}
+                        {/* Yer baştan ayrılır; rakam sayısı artınca yazı kaymaz */}
+                        <span
+                          className="eklenen-sayi"
+                          style={{ minWidth: `${String(kazanilanPuan).length}ch` }}
+                        >
+                          {puanAnimi?.biriken ?? 0}
+                        </span>
+                      </span>
+                    )}
+                  </span>
+                </div>
+              );
+            })}
           </div>
 
           {/* Soru & harfler */}
@@ -940,7 +1142,7 @@ export default function Home() {
                     return (
                       <span
                         key={i}
-                        className={`letter-box ${isSpace ? "is-space" : letter ? "is-open" : ""} ${wideBreaks.has(i) ? "is-break-wide" : ""} ${narrowBreaks.has(i) ? "is-break-narrow" : ""}`}
+                        className={`letter-box ${isSpace ? "is-space" : letter ? "is-open" : ""} ${game.oncekiHarfler?.[i] === "" ? "was-closed" : ""} ${wideBreaks.has(i) ? "is-break-wide" : ""} ${narrowBreaks.has(i) ? "is-break-narrow" : ""}`}
                       >
                         {isSpace ? "" : letter || "_"}
                       </span>
@@ -949,10 +1151,10 @@ export default function Home() {
                 </div>
                 <div className="question-side-info">
                   <div
-                    className={`metric-box timer-box ${game.secondsLeft <= 10 ? "is-low" : ""}`}
-                    style={{ "--kalan": Math.min(1, game.secondsLeft / 60) } as CSSProperties}
+                    className={`metric-box timer-box ${game.secondsLeft <= (isAnswerTime ? 5 : 10) ? "is-low" : ""}`}
+                    style={{ "--kalan": Math.min(1, game.secondsLeft / timerTotal) } as CSSProperties}
                     role="timer"
-                    aria-label={`Kelime için kalan süre: ${game.secondsLeft} saniye`}
+                    aria-label={`${isAnswerTime ? "Cevap" : "Kelime"} için kalan süre: ${game.secondsLeft} saniye`}
                   >
                     {game.secondsLeft}
                   </div>
@@ -1011,7 +1213,14 @@ export default function Home() {
               {errorMessage}
             </p>
           )}
+          {notice && (
+            <p className="feedback success-feedback" role="status">
+              {notice}
+            </p>
+          )}
         </section>
+      ) : ekran === "antrenman" && !room ? (
+        <Antrenman istek={requestJson} onGeri={moduSec} />
       ) : (
         /* ─── LOBİ / ODA GİRİŞİ ─────────────────────────────────────────────── */
         <section className={`hero ${membership && room ? "is-waiting" : "is-start"}`}>
@@ -1055,14 +1264,19 @@ export default function Home() {
                     const player = room.players.find(
                       (candidate) => candidate.seat === index + 1,
                     );
+                    const hayvan = karakterOku(player?.character);
                     return (
                       <li className="player-slot" key={index}>
                         <span
                           className={`player-avatar ${player?.isHost ? "is-host" : ""}`}
                         >
-                          {player
-                            ? player.name.slice(0, 1).toLocaleUpperCase("tr-TR")
-                            : "—"}
+                          {hayvan ? (
+                            <Karakter secim={hayvan} />
+                          ) : player ? (
+                            player.name.slice(0, 1).toLocaleUpperCase("tr-TR")
+                          ) : (
+                            "—"
+                          )}
                         </span>
                         <span className="player-name">
                           {player?.name ?? "Oyuncu bekleniyor"}
@@ -1132,26 +1346,38 @@ export default function Home() {
                       : "Herkes hazır! Oda sahibi oyunu başlatacak."
                     : "Dört oyuncu katılıp hazır olduğunda oda başlayabilecek."}
                 </p>
-                <button
-                  className="text-button leave-button"
-                  type="button"
-                  onClick={handleLeaveRoom}
-                >
-                  Odadan ayrıl
-                </button>
+                <div className="leave-button">{ayrilDugmesi}</div>
               </>
+            ) : ekran !== "oyun" ? (
+              <ModSecimi
+                onOyun={() => {
+                  setErrorMessage("");
+                  // Son seçilen karakter hatırlanır; ilk gelişte rastgele bir hayvan
+                  setKarakter(
+                    karakterOku(localStorage.getItem(KARAKTER_STORAGE_KEY)) ?? {
+                      hayvan: Math.floor(Math.random() * HAYVANLAR.length),
+                      bas: 0,
+                      goz: 0,
+                      boyun: 0,
+                    },
+                  );
+                  setEkran("oyun");
+                }}
+                onAntrenman={() => {
+                  setErrorMessage("");
+                  setEkran("antrenman");
+                }}
+              />
             ) : (
               <>
                 <div className="panel-heading">
                   <div>
-                    <h2 id="room-panel-title">
-                      Dört kişi, tek kelime, <em>büyük kapışma!</em>
+                    <GeriDugmesi onGeri={moduSec} />
+                    <h2 id="room-panel-title" className="mod-adi" aria-label="Dört">
+                      <Taslar kelime="DÖRT" />
                     </h2>
-                    <p className="panel-lead">
-                      Tanımı oku, butona ilk sen bas, harfler açılmadan kelimeyi kap. Oda kur ya da kodla katıl.
-                    </p>
+                    <p className="panel-lead">4 kişilik oyun. Oda kur ya da kodla katıl.</p>
                   </div>
-                  <LogoKarisik />
                 </div>
 
                 <form className="room-form" onSubmit={handleCreateRoom}>
@@ -1202,6 +1428,17 @@ export default function Home() {
                     </button>
                   </div>
                 </form>
+
+                <KarakterSec
+                  secim={karakter}
+                  onSec={(secim) => {
+                    setKarakter(secim);
+                    localStorage.setItem(KARAKTER_STORAGE_KEY, karakterYaz(secim));
+                  }}
+                />
+
+                <NasilOynanir />
+
               </>
             )}
 
@@ -1216,14 +1453,11 @@ export default function Home() {
               </p>
             )}
           </section>
-          {!(membership && room) && (
-            <ol className="how-steps">
-              <li><strong>Tanımı oku</strong><span>Ekranda bir tanım belirir, cevap harf kutularında saklıdır.</span></li>
-              <li><strong>Butona bas</strong><span>İlk basan cevaplama hakkını kazanır. Harfler açıldıkça puan düşer.</span></li>
-              <li><strong>Puanı topla</strong><span>Doğru cevap harf sayısı × 10 puan getirir.</span></li>
-            </ol>
-          )}
         </section>
+      )}
+
+      {kapanmaNedeni && (
+        <OdaKapandi neden={kapanmaNedeni} onKapat={() => setKapanmaNedeni("")} />
       )}
 
       <footer className="footer" style={{ justifyContent: "center" }}>

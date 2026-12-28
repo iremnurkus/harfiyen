@@ -61,6 +61,10 @@ public sealed class QuestionBank
 
     public int PoolCount => _pool.PoolAnswers.Count;
 
+    /// <summary>Tanımı ve cevabı birebir uyan soruyu bulur; oyunda yoksa null.</summary>
+    public QuestionItem? FindQuestion(string? definition, string? answer) =>
+        _pool.AllQuestions.FirstOrDefault(q => q.Answer == answer && q.Definition == definition);
+
     /// <summary>harfiyen_sorular tablosundaki onaylı soruları yeniden okur.</summary>
     public async Task RefreshFromSupabaseAsync(CancellationToken ct = default)
     {
@@ -156,6 +160,20 @@ public sealed class QuestionBank
     public void MarkAsked(string answer, DateTime askedAt)
     {
         _lastAsked.AddOrUpdate(answer, askedAt, (_, previous) => askedAt > previous ? askedAt : previous);
+    }
+
+    /// <summary>
+    /// Antrenman için havuzun seed'e göre karıştırılmış bir dilimini verir. Oda oyunlarının
+    /// "son sorulanlar" kaydına dokunmaz; yedek sorular yalnızca havuz boşsa kullanılır.
+    /// </summary>
+    public IReadOnlyList<QuestionItem> GetTrainingQuestions(int seed, int offset, int count)
+    {
+        var pool = _pool;
+        var questions = pool.AllQuestions
+            .Where(q => pool.PoolAnswers.Count == 0 || pool.PoolAnswers.Contains(q.Answer))
+            .ToArray();
+        new Random(seed).Shuffle(questions);
+        return questions.Skip(offset).Take(count).ToArray();
     }
 
     /// <summary>

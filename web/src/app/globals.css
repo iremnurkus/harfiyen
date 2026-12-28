@@ -112,13 +112,14 @@ p {
   flex-direction: column;
 }
 
-/* Logo: başlık şeridi yok, sol üst köşeye yaslı; yerleşimde yer kaplamaz */
+/* Logo: bütün ekranlarda sol üst köşede; yerleşimde yer kaplamaz */
 .topbar {
   position: absolute;
   top: calc(env(safe-area-inset-top) + var(--space-3));
   left: var(--space-3);
   z-index: 10;
   display: flex;
+  min-height: 2.5rem;
   align-items: center;
 }
 

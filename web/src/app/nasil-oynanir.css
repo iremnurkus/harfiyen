@@ -1,0 +1,62 @@
+/* Oda kurma ekranı: isim ve kod | karakter | tek sütunda "Nasıl oynanır?" */
+.nasil-oynanir {
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8;
+}
+.nasil-oynanir h3 { margin-bottom: var(--space-3); font-size: 1.5rem; }
+.nasil-oynanir ol { display: grid; gap: 0.875rem; margin: 0; padding: 0; list-style: none; }
+.nasil-oynanir li { position: relative; display: grid; padding-left: 2rem; line-height: 1.4; }
+.nasil-oynanir strong { font-size: 1.0625rem; font-weight: 800; }
+.nasil-oynanir span { color: var(--secondary); font-size: 0.9375rem; }
+/* Her adımın başında küçük bir harf taşı, altında sonraki adımı gösteren ok */
+.nasil-oynanir li::before {
+  position: absolute;
+  top: 0.3rem;
+  left: 0.125rem;
+  width: 0.875rem;
+  aspect-ratio: 1;
+  border-radius: 4px;
+  background: #e02424;
+  box-shadow: 0 2px 0 #a31212;
+  content: "";
+}
+.nasil-oynanir li:not(:last-child)::after {
+  position: absolute;
+  top: calc(50% + 1.1rem);
+  left: 0.5625rem;
+  color: var(--accent);
+  font-size: 1.25rem;
+  font-weight: 800;
+  line-height: 1;
+  content: "↓" / "";
+  translate: -50% -50%;
+}
+
+/* Oyuncu adı: yüksek kutu, büyük yazı */
+#create-player-name { min-height: 4.5rem; font-size: 1.5rem; font-weight: 700; }
+
+@media (min-width: 761px) {
+  .room-panel:has(.room-form) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: auto 1fr auto auto;
+    gap: var(--space-3) var(--space-4);
+  }
+  .room-panel:has(.room-form) .panel-heading { margin-bottom: var(--space-3); }
+  .room-form { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: center; }
+  .form-divider { flex-direction: row; }
+  .form-divider::before, .form-divider::after { width: auto; height: 2px; }
+  .room-form, .form-divider, .join-form { grid-column: 1; }
+  .karakter-sec { grid-column: 2; grid-row: 2 / span 3; }
+  .nasil-oynanir { grid-column: 1 / -1; }
+}
+@media (min-width: 1100px) {
+  .room-panel:has(.room-form) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .nasil-oynanir { grid-column: 3; grid-row: 2 / span 3; }
+}
+/* Telefonda karakter, isimden önce gelir */
+@media (max-width: 760px) {
+  .room-panel:has(.room-form) .panel-heading { order: -2; }
+  .karakter-sec { order: -1; }
+}

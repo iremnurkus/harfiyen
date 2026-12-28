@@ -15,7 +15,7 @@ public sealed class RoomsController(RoomRegistry rooms) : ControllerBase
     {
         try
         {
-            var membership = rooms.CreateRoom(request.PlayerName);
+            var membership = rooms.CreateRoom(request.PlayerName, request.Character);
             return CreatedAtAction(nameof(GetRoom), new { code = membership.RoomCode }, membership);
         }
         catch (ArgumentException exception)
@@ -45,7 +45,7 @@ public sealed class RoomsController(RoomRegistry rooms) : ControllerBase
     {
         try
         {
-            var membership = rooms.JoinRoom(code, request.PlayerName);
+            var membership = rooms.JoinRoom(code, request.PlayerName, request.Character);
             return CreatedAtAction(nameof(GetRoom), new { code = membership.RoomCode }, membership);
         }
         catch (ArgumentException exception)

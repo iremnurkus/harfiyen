@@ -271,44 +271,6 @@ dialog::backdrop {
   content: "";
 }
 
-.how-steps {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: var(--space-4);
-  margin: 0;
-  padding: var(--space-4) 0 0;
-  border-top: 2px dashed var(--line);
-  list-style: none;
-  counter-reset: adim;
-}
-
-.how-steps li {
-  display: grid;
-  grid-template-columns: 2.25rem 1fr;
-  row-gap: var(--space-1);
-  counter-increment: adim;
-}
-
-.how-steps li::before {
-  grid-row: span 2;
-  color: var(--accent-deep);
-  font-size: 1.75rem;
-  font-weight: 800;
-  line-height: 1;
-  content: counter(adim);
-}
-
-.how-steps strong {
-  font-size: 1.0625rem;
-  font-weight: 800;
-}
-
-.how-steps span {
-  color: var(--secondary);
-  font-size: 0.9375rem;
-  line-height: 1.45;
-}
-
 /* ── 3. Bekleme odası ──────────────────────────────────────── */
 
 .room-panel:has(.room-code-card) {
@@ -883,11 +845,6 @@ dialog::backdrop {
     height: 2px;
   }
 
-  .how-steps {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-3);
-  }
-
   .room-panel:has(.room-code-card) {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -968,9 +925,6 @@ dialog::backdrop {
 .room-panel:has(.room-form) .room-form { transform: rotate(-1.5deg); }
 .room-panel:has(.room-form) .join-form { transform: rotate(1.5deg); }
 .room-form, .join-form { box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8; }
-.how-steps li { padding: var(--space-3); border-radius: 18px; background: var(--surface); box-shadow: 0 4px 0 var(--line); }
-.how-steps li:nth-child(1) { transform: rotate(-2deg); } .how-steps li:nth-child(3) { transform: rotate(2deg); }
-.how-steps { border-top: 0; padding-top: 0; }
 .player-slot { border-radius: 20px; aspect-ratio: 3 / 4; min-height: 0; }
 .player-slot:nth-child(odd) { transform: rotate(-2deg); } .player-slot:nth-child(even) { transform: rotate(2deg); }
 .player-slot:not(:has(.player-status)) { background: repeating-linear-gradient(45deg, var(--cell) 0 10px, #fbe7c6 10px 20px); border: 2px solid var(--line); }
@@ -1057,9 +1011,8 @@ dialog::backdrop {
 
 /* Dikeyde: ekranın ortasının biraz üstünde dursun; eğiklik yok, her şey düz */
 .hero, .game-screen { flex: 1 0 auto; justify-content: center; align-content: center; padding-block: 4.5rem 7rem; }
-.room-form, .join-form, .how-steps li, .player-slot, .score-entry { transform: none !important; }
+.room-form, .join-form, .player-slot, .score-entry { transform: none !important; }
 .room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form { transform: none; }
-.how-steps li:nth-child(n) { transform: none; }
 @media (max-width: 999px) { .hero, .game-screen { justify-content: flex-start; align-content: start; padding-block: 4.5rem var(--space-5); } }
 
 /* Oyuncular soru kartının altında, dört sütun; kart ve içindeki yazı düz */
@@ -1114,7 +1067,7 @@ body { position: relative; }
 .score-name { color: var(--secondary); font-size: 0.9375rem; font-weight: 700; }
 .score-value { font-size: 1.75rem; }
 .score-entry.is-active, .game-screen > .score-bar .score-entry.is-active { background: var(--foreground); box-shadow: 0 5px 0 var(--foreground-deep); outline: 0; transform: translateY(-10px) !important; }
-.score-entry.is-active .score-avatar { background: var(--accent); box-shadow: 0 4px 0 var(--accent-deep); }
+/* Baş harf kutusu hep krem kalır: turuncu ve yeşil yalnızca cevap kutularının rengidir */
 .score-entry.is-active .score-name { color: var(--background); }
 .score-entry.is-active .score-value { color: var(--accent); }
 .game-screen > .score-bar { margin-top: var(--space-4) !important; }
@@ -1285,10 +1238,10 @@ body { position: relative; }
 .question-card .letter-box, .question-card .letter-row.is-many .letter-box { border-radius: 12px; }
 
 /* 20. Harf kutuları bir tık büyük + bilen kişiye uçan harfler */
-.question-card { --kutu: 2.25rem !important; }
-@media (min-width: 761px) { .question-card { --kutu: 2.625rem !important; } }
-@media (min-width: 761px) and (min-height: 700px) { .question-card { --kutu: 3.125rem !important; } }
-@media (min-width: 761px) and (min-height: 860px) { .question-card { --kutu: 3.625rem !important; } }
+.question-card { --kutu-tam: 2.5rem; --kutu: var(--kutu-tam) !important; }
+@media (min-width: 761px) { .question-card { --kutu-tam: 3rem; } }
+@media (min-width: 761px) and (min-height: 700px) { .question-card { --kutu-tam: 3.625rem; } }
+@media (min-width: 761px) and (min-height: 860px) { .question-card { --kutu-tam: 4.25rem; } }
 .ucan-harf {
   position: fixed;
   z-index: 50;
@@ -1300,47 +1253,48 @@ body { position: relative; }
   will-change: transform, opacity;
 }
 .score-entry { position: relative; }
-.score-entry.is-kazandi { animation: kart-kazandi 0.5s ease-out; }
-.score-entry.is-kazandi .score-avatar { background: var(--mint); color: var(--foreground); box-shadow: 0 4px 0 var(--mint-deep); }
-@keyframes kart-kazandi {
-  0% { scale: 1; }
-  35% { scale: 1.08; }
-  100% { scale: 1; }
+.score-entry, .game-screen > .score-bar .score-entry { transition: transform 0.2s ease-out, scale 0.3s ease-out, background-color 0.3s ease-out; }
+.score-value { transition: scale 0.3s ease-out; }
+.score-entry.is-cevapliyor { z-index: 2; scale: 1.25; }
+.score-entry.is-kazandi .score-value { scale: 1.2; }
+/* Kazanılan puan, toplamın yanında işlem gibi durur ("60 + 60"), sonra sayıya katılır */
+.score-value { white-space: nowrap; }
+.eklenen-puan {
+  display: inline-block;
+  overflow: hidden;
+  max-width: 5em;
+  padding-left: 0.25em;
+  color: var(--mint);
+  vertical-align: bottom;
+  animation: eklenen-cik 0.3s ease-out both;
 }
-.puan-rozet {
-  position: absolute;
-  top: -0.75rem;
-  right: -0.5rem;
-  padding: 0.25rem 0.625rem;
-  border-radius: 999px;
-  background: var(--mint);
-  color: var(--foreground);
-  box-shadow: 0 3px 0 var(--mint-deep);
-  font-size: 0.9375rem;
-  font-weight: 800;
-  pointer-events: none;
-  animation: rozet-cik 1.4s ease-out forwards;
+.eklenen-sayi { display: inline-block; text-align: left; font-variant-numeric: tabular-nums; }
+.eklenen-puan.is-toplaniyor { animation: eklenen-katil 0.3s ease-in forwards; }
+@keyframes eklenen-cik {
+  0% { max-width: 0; padding-left: 0; opacity: 0; }
+  100% { max-width: 5em; padding-left: 0.25em; opacity: 1; }
 }
-@keyframes rozet-cik {
-  0% { opacity: 0; transform: translateY(8px) scale(0.6); }
-  15% { opacity: 1; transform: translateY(0) scale(1.1); }
-  25% { transform: scale(1); }
-  80% { opacity: 1; transform: translateY(-6px); }
-  100% { opacity: 0; transform: translateY(-14px); }
+@keyframes eklenen-katil {
+  0% { max-width: 3em; padding-left: 0.25em; opacity: 1; }
+  100% { max-width: 0; padding-left: 0; opacity: 0; }
+}
+@media (max-width: 760px) {
+  .score-entry.is-cevapliyor { scale: 1.12; }
+  /* Yatay kartta işlem sığsın diye isim o an gizlenir */
+  .score-entry:has(.eklenen-puan) .score-name { visibility: hidden; }
+  .score-entry.is-kazandi .score-value { scale: 1.1; transform-origin: right center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .score-entry, .game-screen > .score-bar .score-entry, .score-value { transition: none; }
+  .eklenen-puan { animation: none; }
+  .eklenen-puan.is-toplaniyor { display: none; }
 }
 .letter-box.ucan-harf, .letter-box.is-open.ucan-harf { background: var(--mint) !important; color: var(--foreground) !important; box-shadow: 0 4px 0 var(--mint-deep) !important; font-weight: 800; line-height: 1; }
 
-/* 21. Karşılama ekranında logo içeride, büyük; diğer ekranlarda köşede */
-.app-shell:has(.hero.is-start) .topbar {
-  position: static;
-  padding-top: calc(env(safe-area-inset-top) + clamp(1rem, 4.5vh, 3rem));
-}
-.app-shell:has(.hero.is-start) .brand { gap: var(--space-3); font-size: clamp(2rem, 3.2vw, 2.75rem); }
-.app-shell:has(.hero.is-start) .brand-mark { width: clamp(3rem, 4.6vw, 4rem); }
+/* 21. Karşılama ekranının dikey boşluğu */
 .app-shell:has(.hero.is-start) .hero.is-start { padding-block: clamp(0.75rem, 3vh, 2rem) clamp(1rem, 3vh, 2rem); }
 
 /* 22. Karşılama: yeni slogan ve harfleri teker teker değişen büyük logo */
-.room-panel:has(.room-form) .panel-heading h2 em { font-style: normal; color: var(--accent); }
 .hero.is-start .panel-heading { position: relative; }
 .logo-karisik {
   --boy: clamp(6rem, 8.5vw, 8rem);
@@ -1362,28 +1316,21 @@ body { position: relative; }
 .lk-kutu path.acik { opacity: 1; }
 @media (max-width: 760px) { .logo-karisik { display: none; } }
 
-/* 23. Karşılama: köşedeki logo yok, büyük logonun solunda "harfiyen" yazısı */
-.app-shell:has(.hero.is-start) .topbar { display: none; }
+/* 23. Karşılama: büyük logonun yerleşimi */
 .app-shell:has(.hero.is-start) .hero.is-start { padding-top: clamp(2rem, 9vh, 5rem); }
 .logo-karisik { width: auto; height: auto; display: flex; flex-direction: row; align-items: center; gap: calc(var(--boy) * 0.22); }
 .lk-kutular { position: relative; flex: none; width: calc(var(--boy) * 2 + var(--ara)); height: calc(var(--boy) * 2.08 + var(--ara)); }
 .lk-yazi { margin: 0; color: var(--foreground); font-size: calc(var(--boy) * 0.5); font-weight: 800; letter-spacing: -0.03em; line-height: 1; }
 @media (max-width: 760px) {
   .logo-karisik { display: none; }
-  .app-shell:has(.hero.is-start) .topbar { display: flex; position: static; padding-top: calc(env(safe-area-inset-top) + 1.5rem); }
-  .app-shell:has(.hero.is-start) .hero.is-start { padding-top: var(--space-4); }
+  .app-shell:has(.hero.is-start) .hero.is-start { padding-top: 5.5rem; }
 }
 
 /* 24. Karşılama logo bloğu: daha küçük, yazı ve taşlar bitişik, formlara taşmaz */
 .logo-karisik { --boy: clamp(4.25rem, 5.4vw, 5.75rem); gap: calc(var(--boy) * 0.2); right: 0; }
 .lk-yazi { font-size: calc(var(--boy) * 0.56); }
 
-/* 25. Karşılama: sol üst köşede sadece "harfiyen" yazısı, sağda yalnız karışan logo */
-@media (min-width: 761px) {
-  .app-shell:has(.hero.is-start) .topbar { display: flex; position: absolute; top: calc(env(safe-area-inset-top) + var(--space-4)); left: var(--space-5); padding: 0; }
-  .app-shell:has(.hero.is-start) .brand { font-size: 1.875rem; }
-  .app-shell:has(.hero.is-start) .brand-mark { display: none; }
-}
+/* 25. Karşılama: sağda karışan büyük logo */
 .lk-yazi { display: none; }
 .logo-karisik { --boy: clamp(4.75rem, 6.4vw, 6.75rem); right: clamp(0rem, 2vw, 2rem); }
 
@@ -1401,3 +1348,121 @@ body { position: relative; }
   .question-card .letter-row.is-long .letter-box { width: calc((100vw - 5rem) / 11 - 4px); max-width: var(--kutu); font-size: 0.9375rem; border-radius: 7px; }
   .question-card .letter-row.is-long .letter-box.is-break-narrow { width: 100% !important; max-width: none; height: 0; min-height: 0; margin: 0; padding: 0; border: 0; box-shadow: none; }
 }
+
+/* 28. Harf kutuları: açılan harf kırmızı, kapalı harf krem; soru kartındaki butonlar da kırmızı. Doğru cevapta kutular yeşil kalır */
+.question-card { --harf: #e02424; --harf-koyu: #a31212; }
+.question-card:not(.is-correct) .letter-box.is-open { background: var(--harf); color: #fff; box-shadow: 0 4px 0 var(--harf-koyu); }
+.question-card:not(.is-correct) .letter-box:not(.is-open, .is-space) { background: var(--cell); }
+.question-card .answer-submit, .question-card .buzz-button { background: var(--harf); color: #fff; box-shadow: 0 4px 0 var(--harf-koyu); }
+.question-card .answer-submit:hover:not(:disabled), .question-card .buzz-button:hover:not(:disabled) { background: #ee3b3b; }
+.question-card .answer-submit:active:not(:disabled), .question-card .buzz-button:active:not(:disabled) { box-shadow: 0 1px 0 var(--harf-koyu); }
+
+/* 29. Harf seçme taşları kırmızı: seçilebilenler parlak ve kabarık, sıra başkasındayken koyu ve düz */
+.board-slot:not(.is-resolved) { background: #a31212; color: #fff; box-shadow: none; }
+.board-slot.can-select:not(.is-resolved) { background: #e02424; box-shadow: 0 4px 0 #a31212; }
+.board-slot.can-select:not(.is-resolved):hover, .board-slot.can-select:not(.is-resolved):focus-visible { background: #f23a3a; box-shadow: 0 4px 0 #a31212; }
+
+/* 30. Doğru cevap: koyu, canlı yeşil kutular; eklenen puan lacivert kartta okunsun diye aynı yeşilin parlağı */
+:root { --dogru: #006622; --dogru-koyu: #003f15; --dogru-parlak: #1fdb5f; }
+.question-card.is-correct .letter-box:not(.is-space) { background: var(--dogru); color: #fff; box-shadow: 0 4px 0 var(--dogru-koyu); }
+.letter-box.ucan-harf, .letter-box.is-open.ucan-harf { background: var(--dogru) !important; color: #fff !important; box-shadow: 0 4px 0 var(--dogru-koyu) !important; }
+.question-card.is-correct .timer-box { color: var(--dogru); }
+.eklenen-puan { color: var(--dogru-parlak); }
+
+/* 31. Doğru cevapta kutular boyu değişmeden sırayla kart gibi döner, arkadan yeşil yüz çıkar; 0,85 sn'de biter, uçuş 0,9 sn'de başlar */
+.question-card.is-correct .letter-box:not(.is-space) {
+  --sira: 0s;
+  position: relative;
+  animation: harf-cevir 0.55s linear var(--sira) backwards, on-yuz 0.55s linear var(--sira) backwards;
+}
+.question-card.is-correct .letter-box:not(.is-space):nth-child(2) { --sira: 0.06s; }
+.question-card.is-correct .letter-box:not(.is-space):nth-child(3) { --sira: 0.12s; }
+.question-card.is-correct .letter-box:not(.is-space):nth-child(4) { --sira: 0.18s; }
+.question-card.is-correct .letter-box:not(.is-space):nth-child(5) { --sira: 0.24s; }
+.question-card.is-correct .letter-box:not(.is-space):nth-child(n + 6) { --sira: 0.3s; }
+/* Önceden kapalı harf, kutu dönene kadar krem ve kapalı görünür */
+.question-card.is-correct .letter-box.was-closed:not(.is-space) { animation-name: harf-cevir, on-yuz-kapali; }
+.question-card.is-correct .letter-box.was-closed:not(.is-space)::before {
+  position: absolute; inset: 0; display: grid; place-items: center; color: var(--foreground); content: "_"; opacity: 0;
+  animation: alt-cizgi 0.55s linear var(--sira) backwards;
+}
+.question-card.is-correct .letter-row { perspective: none; }
+@keyframes harf-cevir {
+  0% { transform: perspective(400px) rotateY(0); animation-timing-function: ease-in; }
+  50% { transform: perspective(400px) rotateY(90deg); animation-timing-function: step-start; }
+  50.01% { transform: perspective(400px) rotateY(-90deg); animation-timing-function: ease-out; }
+  100% { transform: perspective(400px) rotateY(0); }
+}
+@keyframes on-yuz {
+  0%, 50% { background: var(--harf); color: #fff; box-shadow: 0 4px 0 var(--harf-koyu); }
+  50.01%, 100% { background: var(--dogru); color: #fff; box-shadow: 0 4px 0 var(--dogru-koyu); }
+}
+@keyframes on-yuz-kapali {
+  0%, 50% { background: var(--cell); color: transparent; box-shadow: 0 4px 0 var(--line); }
+  50.01%, 100% { background: var(--dogru); color: #fff; box-shadow: 0 4px 0 var(--dogru-koyu); }
+}
+@keyframes alt-cizgi { 0%, 50% { opacity: 1; } 50.01%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .question-card.is-correct .letter-box:not(.is-space), .question-card.is-correct .letter-box.was-closed:not(.is-space)::before { animation: none; }
+}
+
+/* 32. Kutular karttan taşmasın: harf sayısı arttıkça yalnızca sığacak kadar küçülür */
+@media (max-width: 760px) {
+  .question-card:has(.letter-row:not(.is-many, .is-long) .letter-box:nth-child(7)) { --kutu: min(var(--kutu-tam), calc((100vw - 4rem + 6px) / 7 - 6px)) !important; }
+  .question-card:has(.letter-row:not(.is-many, .is-long) .letter-box:nth-child(8)) { --kutu: min(var(--kutu-tam), calc((100vw - 4rem + 6px) / 8 - 6px)) !important; }
+  .question-card:has(.letter-row:not(.is-many, .is-long) .letter-box:nth-child(9)) { --kutu: min(var(--kutu-tam), calc((100vw - 4rem + 6px) / 9 - 6px)) !important; }
+  .question-card:has(.letter-row:not(.is-many, .is-long) .letter-box:nth-child(10)) { --kutu: min(var(--kutu-tam), calc((100vw - 4rem + 6px) / 10 - 6px)) !important; }
+  .question-card:has(.letter-row.is-many) { --kutu: min(var(--kutu-tam), calc((100vw - 4rem + 6px) / 7 - 6px)) !important; }
+}
+@media (min-width: 761px) {
+  .question-card { --satir: calc(min(72rem, 100vw - 5rem) - 7rem); }
+  .question-card:has(.letter-row.is-many) { --kutu: min(var(--kutu-tam), calc(var(--satir) / 13 - 0.5rem)) !important; }
+  .question-card:has(.letter-row.is-many .letter-box:nth-child(14)) { --kutu: min(var(--kutu-tam), calc(var(--satir) / 16 - 0.5rem)) !important; }
+  .question-card:has(.letter-row.is-long) { --kutu: min(var(--kutu-tam), calc((var(--satir) / 20 - 5px) / 0.7)) !important; }
+}
+
+/* 33. Alçak ekranda alt boşluk azalır, sayfa kaymadan sığar */
+@media (min-width: 761px) and (max-height: 699px) {
+  .game-screen { padding-bottom: var(--space-3) !important; }
+}
+
+/* 34. Kişi kartları bir tık büyük; cevap verenin kartı bunun üstüne ayrıca büyür */
+@media (min-width: 761px) {
+  .game-screen > .score-bar { grid-template-columns: repeat(4, minmax(0, 11rem)) !important; gap: 1.5rem !important; }
+  .score-entry.is-cevapliyor { scale: 1.2; }
+}
+@media (min-width: 761px) and (min-height: 700px) {
+  .game-screen { padding-bottom: var(--space-4) !important; }
+  .game-screen > .score-bar { grid-template-columns: repeat(4, minmax(0, 11.375rem)) !important; }
+  .score-avatar { width: 2.875rem; font-size: 1.4375rem; }
+  .score-name { font-size: 0.9375rem; }
+  .score-value { font-size: 1.625rem; }
+}
+@media (min-width: 761px) and (min-height: 860px) {
+  .game-screen > .score-bar { grid-template-columns: repeat(4, minmax(0, 13rem)) !important; gap: 1.75rem !important; }
+  .score-avatar { width: 3.125rem; font-size: 1.5625rem; }
+  .score-name { font-size: 1rem; }
+  .score-value { font-size: 1.75rem; }
+}
+@media (max-width: 760px) {
+  .score-entry, .game-screen > .score-bar .score-entry { gap: 0.375rem; padding: 0.5rem; }
+  .score-avatar { flex: none; width: 2.375rem; font-size: 1.1875rem; }
+  .score-value { font-size: 1.3125rem; }
+}
+/* Telefonda "1240 + 150" baş harfe değmesin */
+@media (max-width: 760px) { .score-entry:has(.eklenen-puan) .score-value { font-size: 1.125rem; } }
+@media (max-width: 380px) { .score-entry:has(.eklenen-puan) .score-value { font-size: 1rem; } }
+
+/* 35. Alçak ekranda sol üstteki logo soru başlığına değmesin */
+@media (min-width: 761px) and (max-height: 699px) { .topbar { top: calc(env(safe-area-inset-top) + 0.375rem); } }
+
+/* 36. Telefonda uzun cevabın kutuları birkaç satıra geçince kart uzar; kutular cevap alanına binmez */
+@media (max-width: 760px) {
+  .game-screen > .question-card:has(.letter-row.is-many, .letter-row.is-long) { height: auto; max-height: none; }
+  .question-card:has(.letter-row.is-many, .letter-row.is-long) > * { flex-shrink: 0; }
+}
+
+/* 37. Kişi kartları kırmızı tonlu turuncu; sırası gelen ve cevap veren lacivert kalır */
+.score-entry:not(.is-active), .game-screen > .score-bar .score-entry:not(.is-active) { background: #fb5a24; box-shadow: 0 5px 0 #b83a0c; }
+.score-entry:not(.is-active) .score-name, .score-entry:not(.is-active) .score-value { color: #fff; font-weight: 800; }
+.score-entry:not(.is-active) .score-avatar { box-shadow: 0 0 0 2px #fff, 0 4px 0 1px #b83a0c; }

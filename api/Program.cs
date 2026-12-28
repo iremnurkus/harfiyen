@@ -27,6 +27,7 @@ builder.Services.AddSignalR()
 builder.Services.AddSingleton<SupabaseRest>();
 builder.Services.AddSingleton<QuestionBank>();
 builder.Services.AddSingleton<RoomRegistry>();
+builder.Services.AddSingleton<QuestionReports>();
 builder.Services.AddHostedService<RoomPersistenceService>();
 builder.Services.AddHostedService<QuestionPoolRefreshService>();
 

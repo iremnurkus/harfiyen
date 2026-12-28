@@ -6,11 +6,13 @@ namespace Harfiyen.Api.Hubs;
 
 public sealed class GameHub(
     RoomRegistry rooms,
+    QuestionReports reports,
     IHubContext<GameHub> hubContext,
     ILogger<GameHub> logger) : Hub
 {
     private const string RoomCodeKey = "roomCode";
     private const string PlayerIdKey = "playerId";
+    private const string HostLeftMessage = "Oda sahibi ayrıldığı için oda kapandı.";
 
     public override async Task OnConnectedAsync()
     {
@@ -48,6 +50,7 @@ public sealed class GameHub(
         Context.Items[PlayerIdKey] = playerId;
         await Groups.AddToGroupAsync(Context.ConnectionId, normalizedRoomCode);
         await Clients.Group(normalizedRoomCode).SendAsync("RoomUpdated", snapshot);
+        WatchHostAbsence(normalizedRoomCode);
 
         // API yeniden başladıysa ve oda Supabase'den geri yüklendiyse oyun döngüsünü sürdür
         if (rooms.TryResumeLoop(normalizedRoomCode))
@@ -70,6 +73,35 @@ public sealed class GameHub(
         var (roomCode, playerId) = GetMembership();
         var snapshot = rooms.SetReady(roomCode, playerId, isReady);
         await Clients.Group(roomCode).SendAsync("RoomUpdated", snapshot);
+    }
+
+    /// <summary>Oyuncu odadan ayrılır. Ayrılan oda sahibiyse oda kapanır ve herkes düşer.</summary>
+    public async Task LeaveRoom()
+    {
+        var (roomCode, playerId) = GetMembership();
+        try
+        {
+            var result = rooms.LeaveRoom(roomCode, playerId);
+            await Groups.RemoveFromGroupAsync(Context.ConnectionId, roomCode);
+
+            if (result.RoomClosed)
+            {
+                await Clients.Group(roomCode).SendAsync("RoomClosed", HostLeftMessage);
+                return;
+            }
+
+            if (result.Room is null)
+                return;
+
+            await Clients.Group(roomCode).SendAsync("RoomUpdated", result.Room);
+            if (result.Game is not null)
+                await Clients.Group(roomCode).SendAsync("GameUpdated", result.Game);
+            await Clients.Group(roomCode).SendAsync("PlayerLeft", result.PlayerName);
+        }
+        catch (KeyNotFoundException ex)
+        {
+            throw new HubException(ex.Message);
+        }
     }
 
     /// <summary>Teste özel bot oyuncuları ekler.</summary>
@@ -172,6 +204,21 @@ public sealed class GameHub(
         }
     }
 
+    /// <summary>Oyuncu, sorulmuş bir sorudaki hatayı bildirir.</summary>
+    public async Task ReportQuestion(int round, int slotId, string reason, string? note)
+    {
+        var (roomCode, playerId) = GetMembership();
+        try
+        {
+            var target = rooms.GetReportTarget(roomCode, playerId, round, slotId);
+            await reports.SaveAsync(target, reason, note);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or KeyNotFoundException)
+        {
+            throw new HubException(ex.Message);
+        }
+    }
+
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         if (Context.Items.TryGetValue(RoomCodeKey, out var roomValue)
@@ -183,10 +230,37 @@ public sealed class GameHub(
             if (snapshot is not null)
             {
                 await Clients.Group(roomCode).SendAsync("RoomUpdated", snapshot);
+                WatchHostAbsence(roomCode);
             }
         }
 
         await base.OnDisconnectedAsync(exception);
+    }
+
+    // ─── Oda sahibinin bağlantısı ────────────────────────────────────────────
+
+    /// <summary>Oda sahibi bağlı değilse bekler; süre dolana kadar dönmezse odayı herkes için kapatır.</summary>
+    private void WatchHostAbsence(string roomCode)
+    {
+        if (rooms.GetHostAbsentSince(roomCode) is not DateTime absentSince)
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var remaining = absentSince + RoomRegistry.HostAbsenceLimit - DateTime.UtcNow;
+                if (remaining > TimeSpan.Zero)
+                    await Task.Delay(remaining);
+
+                if (rooms.CloseIfHostStillAbsent(roomCode, absentSince))
+                    await hubContext.Clients.Group(roomCode).SendAsync("RoomClosed", HostLeftMessage);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Sahibi dönmeyen oda kapatılamadı: {RoomCode}", roomCode);
+            }
+        });
     }
 
     // ─── Tick döngüsü ────────────────────────────────────────────────────────

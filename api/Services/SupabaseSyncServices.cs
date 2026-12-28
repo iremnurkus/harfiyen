@@ -133,11 +133,20 @@ public sealed class RoomPersistenceService(
             changed.Add((code, exported.Json, new OdaRow(code, doc.RootElement.Clone(), exported.GameStarted, null)));
         }
 
-        // Bellekte olmayan (silinmiş) odaların izini bırak
-        foreach (var stale in _lastSaved.Keys.Except(codes).ToList())
+        // Kapanan odaları tablodan da sil ki API yeniden başlayınca geri gelmesinler
+        foreach (var closed in _lastSaved.Keys.Except(codes).ToList())
         {
-            _lastSaved.Remove(stale);
-            _lastChanged.Remove(stale);
+            try
+            {
+                await supabase.DeleteAsync($"{Table}?kod=eq.{Uri.EscapeDataString(closed)}", ct);
+                _lastSaved.Remove(closed);
+                _lastChanged.Remove(closed);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                // Bir sonraki turda yeniden denenir
+                logger.LogWarning(ex, "Kapanan oda Supabase'den silinemedi: {Kod}", closed);
+            }
         }
 
         if (changed.Count == 0) return;

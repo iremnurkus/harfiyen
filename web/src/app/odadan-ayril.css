@@ -1,0 +1,29 @@
+/* Odadan ayrıl: bekleme odasında düğmelerin altında, oyunda kartın sağ üstünde */
+.ayril-dugmesi { min-height: 2.75rem; padding: 0 var(--space-3); border: 2px solid #e02424; border-radius: var(--radius); background: var(--surface); color: #c01717; font-size: 0.9375rem; font-weight: 700; line-height: 1; white-space: nowrap; }
+.ayril-dugmesi:hover { background: #e02424; color: #fff; }
+
+/* Oyunun üst satırı: "Hata bildir" ile yan yana */
+.oyun-araclari { display: flex; grid-column: 1; grid-row: 1; align-items: center; justify-self: end; gap: var(--space-3); margin-right: var(--space-4); }
+.oyun-araclari .hata-bildir { margin-right: 0; }
+.oyun-araclari .ayril-dugmesi { min-height: 2.25rem; }
+@media (max-width: 760px) {
+  .oyun-araclari { gap: var(--space-2); margin-right: 0; }
+  .oyun-araclari .ayril-dugmesi { padding-inline: 0.625rem; font-size: 0.875rem; }
+  .oyun-araclari .hata-bildir { font-size: 0.875rem; }
+}
+
+.ayril-penceresi { width: min(26rem, calc(100vw - 2rem)); margin: auto; }
+.ayril-penceresi h2 { font-size: 1.5rem; }
+.ayril-penceresi p { margin-block: var(--space-3) var(--space-4); font-weight: 500; }
+.ayril-dugmeler { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-4); }
+.ayril-dugmeler .primary-button { background: #e02424; color: #fff; box-shadow: 0 4px 0 #a31212; }
+.ayril-dugmeler .primary-button:hover { background: #ee3b3b; }
+.ayril-dugmeler .primary-button:active { box-shadow: 0 1px 0 #a31212; }
+
+/* Oyunda oda sahibinin adının yanındaki taç */
+.sahip-taci { display: inline-block; width: 1.05em; height: 0.85em; margin-right: 0.3em; fill: #ffc21a; stroke: var(--foreground-deep); stroke-width: 1.5; stroke-linejoin: round; vertical-align: -0.05em; }
+
+/* Oyundan ayrılan olunca kalan kartlar ortada dursun */
+@media (min-width: 761px) {
+  .game-screen > .score-bar:not(:has(> :nth-child(4))) { grid-template-columns: repeat(auto-fit, 11rem) !important; justify-content: center; }
+}

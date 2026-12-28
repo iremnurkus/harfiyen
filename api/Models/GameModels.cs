@@ -4,7 +4,7 @@ public enum GamePhase
 {
     Lobby,              // Oyuncular bekleniyor
     SelectingQuestion,  // Sıradaki oyuncu panodan harf/puan seçiyor
-    TurnActive,         // Sıradaki oyuncunun 20 sn cevap süresi
+    TurnActive,         // Sıradaki oyuncunun 10 sn cevap süresi
     ButtonRace,         // Diğer oyuncular butona basma yarışında
     Answering,          // Butona basan oyuncu 10 sn içinde cevap veriyor
     LetterReveal,       // Kimse basmadı; harfler açılıyor

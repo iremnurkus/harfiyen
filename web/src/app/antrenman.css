@@ -1,0 +1,23 @@
+/* Antrenman modu: soru kartı game.css'teki oyun kartıyla aynıdır, burada yalnızca ona eklenenler var */
+
+/* Kartın altındaki düğmeler (oyunda oyuncu kartlarının durduğu satır) */
+.antrenman-eylemler {
+  grid-row: 3;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+
+.answer-input.is-yanlis { border-color: #e02424; animation: antrenman-salla 0.3s ease-in-out; }
+.answer-input.is-yanlis::placeholder { color: #a31212; }
+@keyframes antrenman-salla {
+  25% { transform: translateX(-6px); }
+  50% { transform: translateX(6px); }
+  75% { transform: translateX(-3px); }
+}
+
+@media (max-width: 760px) {
+  .antrenman-eylemler > .secondary-button { flex: 1; }
+}

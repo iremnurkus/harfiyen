@@ -15,3 +15,5 @@ __pycache__/
 *.tsbuildinfo
 next-env.d.ts
 .env
+api/soru-ajani/gts.json
+bildirimler.jsonl

@@ -1,0 +1,43 @@
+/* Karakter seçimi: tek büyük karakter, altında değiştirme düğmeleri */
+.karakter { display: block; width: 100%; height: 100%; }
+.karakter-sec {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8;
+}
+.karakter-sec h3 { align-self: flex-start; font-size: 1.5rem; }
+.karakter-onizleme { flex: none; width: 10rem; aspect-ratio: 1; overflow: hidden; border-radius: 28px; box-shadow: 0 6px 0 var(--line); }
+.karakter-sec .secondary-button { width: 100%; }
+/* Aksesuar şeridi: tek satır, yana kayar; iki yanda oklar */
+.aksesuar-seridi { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); }
+.aksesuarlar { display: flex; gap: var(--space-2); padding: 0.25rem 0.25rem 0.5rem; overflow-x: auto; scrollbar-width: none; cursor: grab; user-select: none; }
+.aksesuarlar:active { cursor: grabbing; }
+.aksesuarlar button {
+  display: grid;
+  flex: none;
+  width: 3.5rem;
+  aspect-ratio: 1;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--cell);
+  box-shadow: 0 3px 0 var(--line);
+  cursor: inherit;
+}
+.aksesuarlar button:hover { background: var(--line); }
+.aksesuarlar button[aria-pressed="true"] { background: #ffc21a; box-shadow: 0 0 0 3px var(--foreground); }
+.aksesuarlar button:focus-visible { outline-offset: -3px; }
+.aksesuarlar svg { width: 80%; pointer-events: none; }
+.serit-ok { width: 1.75rem; min-height: 3rem; padding: 0; border: 0; background: transparent; color: var(--foreground); font-size: 1.375rem; font-weight: 800; line-height: 1; }
+.serit-ok:hover { color: var(--accent); }
+.gizli-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+/* Oda ve oyun kartlarında baş harfin yerine geçer */
+.player-avatar:has(.karakter), .score-avatar:has(.karakter) { overflow: hidden; border: 0; }
