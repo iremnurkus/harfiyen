@@ -16,8 +16,21 @@ Tek komutla tüm süreç (liste -> transkript -> kurallarla soru çıkarma -> CS
     ollama     yerel yapay zeka modeli (ücretsiz, güçlü bilgisayar ister)
     anthropic  Claude API (ücretli, en doğru; pip install anthropic + ANTHROPIC_API_KEY)
 
+Yeni sorular onay beklemeden oyuna girer; önce otomatik kontrolden geçer. Elenenler nedeniyle
+birlikte elenenler.csv dosyasına yazılır. duzeltilenler.csv'de elle düzeltilmiş hali bulunan soruların
+yerine o hali eklenir. Kontrol türü (BILIRIM_KONTROL, ortam değişkeni ya da .env satırı):
+    sozluk     varsayılan; ücretsiz. Cevabı ve anlamını TDK sözlüğünden (tdk_sozluk.json.gz) doğrular, yazım
+               hatalarını düzeltir. Doğrulayamadığı sorular da eklenir, dogrulanmayanlar.csv'de listelenir
+    claude     sözlüğün doğrulayamadıklarını ayrıca Claude'a kontrol ettirir, uymayanı eler (ücretli;
+               pip install anthropic + .env dosyasına ANTHROPIC_API_KEY=...)
+    ollama     aynısını yerel modele yaptırır (ücretsiz, Türkçede daha çok yanılır)
+
 Diğer komutlar:
+    python bilirim.py harfiyen-aktar                            # eldeki soruları kontrol edip oyuna ekle
+    python bilirim.py sunucu-temizle                            # oyundaki sunucu konuşmasını ve bilinen cevap hatalarını düzelt
     python bilirim.py dosya transkript.txt --baslik "Bölüm 1"   # elle kopyalanmış transkript
+    python bilirim.py parolla --dene                            # Parolla'dan az sayıda soru çek, yalnızca CSV'ye yaz
+    python bilirim.py parolla                                   # Parolla'dan soru çek, kontrol et, oyuna ekle
     python bilirim.py disa-aktar sorular.csv                    # tüm soruları CSV yap
     python bilirim.py sor 5 --kategori Tarih                    # quiz modu
     python bilirim.py ara "osmanlı"
@@ -26,14 +39,19 @@ Diğer komutlar:
 import argparse
 import collections
 import csv
+import difflib
+import functools
 import glob
+import gzip
 import json
+import math
 import os
 import random
 import re
 import sys
 import tempfile
 import time
+import urllib.request
 
 
 # Supabase bağlantısı depo kökündeki harfiyen_db.py'den gelir (HARFIYEN_DATABASE_URL).
@@ -54,6 +72,13 @@ VIDEOLAR = hdb.BILIRIM_VIDEOLAR   # harfiyen_bilirim_videolar
 SORULAR = hdb.BILIRIM_SORULAR     # harfiyen_bilirim_sorular
 HAVUZ = hdb.SORULAR               # harfiyen_sorular (oyunun soru havuzu)
 CACHE_KLASORU = "transkriptler"
+KONTROL = (os.environ.get("BILIRIM_KONTROL") or hdb._env_dosyasindan("BILIRIM_KONTROL") or "sozluk").strip().lower()
+KONTROL_ONBELLEK = "kontrol_sonuclari.json"   # aynı soru için ikinci kez ücret ödenmesin
+ELENENLER_CSV = "elenenler.csv"
+DOGRULANMAYANLAR_CSV = "dogrulanmayanlar.csv"
+DUZELTILENLER_CSV = "duzeltilenler.csv"
+SUNUCU_YEDEK_CSV = "sunucu_temizlenenler.csv"
+SOZLUK_DOSYASI = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tdk_sozluk.json.gz")
 MODEL = os.environ.get("BILIRIM_MODEL", "claude-sonnet-5-5")
 # Ücretsiz mod: BILIRIM_SAGLAYICI=ollama  (model yerel bilgisayarda çalışır, API anahtarı gerekmez)
 SAGLAYICI = os.environ.get("BILIRIM_SAGLAYICI", "kural")   # kural (varsayılan, ücretsiz) | ollama | anthropic
@@ -207,18 +232,22 @@ def _ollama(prompt):
         return json.loads(r.read())["message"]["content"]
 
 
-def _anthropic(prompt, max_tokens):
+def _anthropic(prompt, max_tokens, sema=None):
     global _client
     if _client is None:
         import anthropic
-        _client = anthropic.Anthropic()
+        _client = anthropic.Anthropic(api_key=os.environ.get("ANTHROPIC_API_KEY")
+                                      or hdb._env_dosyasindan("ANTHROPIC_API_KEY"))
+    ek = {"output_config": {"format": {"type": "json_schema", "schema": sema}}} if sema else {}
     r = _client.messages.create(
-        model=MODEL, max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}]
+        model=MODEL, max_tokens=max_tokens, messages=[{"role": "user", "content": prompt}], **ek
     )
-    return r.content[0].text
+    if r.stop_reason != "end_turn":
+        raise RuntimeError(f"Claude yanıtı tamamlanmadı: {r.stop_reason}")
+    return next(b.text for b in reversed(r.content) if b.type == "text")  # ilk blok düşünme bloğu olabilir
 
 
-def llm(prompt, max_tokens=4000):
+def llm(prompt, max_tokens=16000):
     for deneme in range(4):
         try:
             if SAGLAYICI == "ollama":
@@ -435,7 +464,8 @@ def metni_isle(con, video_id, baslik, metin, dogrula_et=True):
     con.execute(f"INSERT INTO {VIDEOLAR}(video_id, baslik) VALUES (%s,%s) ON CONFLICT (video_id) DO NOTHING",
                 (video_id, baslik))
     yeni, hata = [], False
-    dogrula_et = dogrula_et and SAGLAYICI == "anthropic"  # kural/ollama modunda ikinci doğrulama yok
+    # kural/ollama modunda ikinci doğrulama yok; claude kontrolü açıksa aynı işe iki kez ücret ödenmesin
+    dogrula_et = dogrula_et and SAGLAYICI == "anthropic" and KONTROL != "claude"
     if SAGLAYICI == "kural" and not noktalamali_mi(metin):
         print("  noktalamasız otomatik altyazı: kural modu bunda güvenilir değil, atlandı "
               "(BILIRIM_SAGLAYICI=ollama veya anthropic ile işlenebilir)")
@@ -632,34 +662,146 @@ def quiz_sayfasi(yol="quiz.html"):
 
 
 # ------------------------------------------------------------ Harfiyen soru havuzu entegrasyonu
-# Harfiyen: 24 harflik pano. Her kutunun cevabında o harf geçer. Tur 1: 4-8 harf (40-80 puan),
-# tur 2: 9-15 harf (90-150 puan). Puan = harf sayısı x 10 (QuestionBank.cs hesaplar).
+# Harfiyen: 24 harflik pano. Her kutunun cevabında o harf geçer. Tur 1: en çok 8 harf,
+# tur 2: 9 ve daha çok harf (üst sınır yok). Puan = harf sayısı x 10 (QuestionBank.cs hesaplar).
 # Havuz Supabase'deki harfiyen_sorular tablosundadır. Oyun yalnızca durum='onaylandi' olanları yükler;
-# otomatik çıkarılan sorular önce 'aday' olarak yazılır, harfiyen-onayla ile oyuna geçer.
+# otomatik çıkarılan sorular kontrol_et'ten geçerse doğrudan 'onaylandi' olarak yazılır, onay beklemez.
 HARFIYEN_HARFLER = list("ABCÇDEFGHİKLMNOPRSŞTUÜYZ")
 HARF_KUMESI = set("ABCÇDEFGĞHIİJKLMNOÖPRSŞTUÜVYZ ")
-TUR_ARALIK = {1: (4, 8), 2: (9, 15)}
+PAROLLA_URL = "https://strapi.parolla.app/api/modes/unlimited"   # her istekte harf başına rastgele bir soru döner
+PAROLLA_ID = "parolla"    # harfiyen_bilirim_sorular.video_id ve harfiyen_sorular.kaynak değeri
+PAROLLA_ONIZLEME_CSV = "parolla_onizleme.csv"
+TUR_ARALIK = {1: (1, 8), 2: (9, 999)}
 
 
 def tr_buyuk(s):
     return s.replace("i", "İ").replace("ı", "I").upper()
 
 
-def harfiyen_kaydi(soru, cevap, kategori="", guven="yuksek"):
-    """Ben Bilirim sorusunu Harfiyen havuz kaydına çevirir. (kayıt, None) ya da (None, red nedeni)."""
+# Sunucunun sorudan önce söylediği, soruya ait olmayan sözler ("Şu soru:", "Yasin Bey, sizin için efendim." ...).
+# Baştan itibaren, hiçbiri uymayana kadar sırayla silinir.
+_KISI = r"[A-ZÇĞİÖŞÜ]\w+(?: [A-ZÇĞİÖŞÜ]\w+)? (?:[Bb]ey|[Hh]anım)"
+_SORU = r"(?i:(?:(?:şu|sıradaki|ilk|turun son)\s+)?soru(?:muz|su|yu|sa)?(?:y*sa)?)"
+_SON = r"(?i:\s+[şs]öyle)?(?i:\s+efendim)?"
+SUNUCU_SOZLERI = [re.compile(k) for k in (
+    rf"^{_SORU}{_SON}\s*[.:,]\s*",                                    # "Şu soru:", "Sorumuzsa şöyle efendim."
+    r"^(?i:şu soru(?:muz)?|sıradaki soru(?:muz)?)\s+",                # noktalamasız: "Şu sorumuz aklı kabul ..."
+    r"^(?i:(?:ise |da )?şöyle)(?i:\s+efendim)?\s*[.:,]\s*",           # başı kesilmiş "(Sorumuz) ise şöyle efendim."
+    rf"^.{{0,110}}?\b(?i:sorumuz(?:sa)?){_SON}\s*[.:]\s+",            # "Eylem Hanım için sorumuz şöyle efendim."
+    rf"^{_KISI}(?:,?\s+(?i:sizin için|için)|['’]?(?:[ea]|l[ea])\b(?:\s+d[ea]\b)?)(?:\s+{_SORU})?{_SON}\s*[.:,]?\s+",
+    rf"^{_KISI}\.\s+",                                                # "Yasin Bey. Bir şey yapmaktan ..."
+    r"^(?i:sizin için)(?i:\s+efendim)?\s*[.:,]\s+",
+    r"^(?i:bu kez)\s+",
+    r"^(?i:hıhım|inşallah|haydi bakalım|tamam|evet|peki)(?i:\s+efendim)?\.\s+",
+    # Kategori geçişleri: "Coğrafyayla başlıyoruz.", "Birlikte bir söz arıyoruz.", "Dizilerden alacağımız soru."
+    r"^[^.!?:\"]{0,50}(?i:l[ea] başlıyoruz|l[ea] devam ed(?:eceğiz|iyoruz)|kültürle yapıyoruz|bir söz arıyoruz|bilgisi daha gelir"
+    r"|çıkacak karşımıza|daha karşımıza çıkar|filmlerden giriyor|geri aldık|(?:belirleyecek|alacağımız|gereçlerden şu) soru)"
+    r"[^.!?:\"]{0,30}\.\s+",
+)]
+# Soru değil, sunucunun soruyla ilgili açıklaması: "Bu soruda iki cevabı da kabul ederiz"
+SORU_DEGIL_RE = re.compile(r"\bkabul (?:ederiz|ediyoruz|edeceğiz)\W*$", re.I)
+
+
+def sunucu_sozunu_sil(soru):
+    """Sorunun başındaki sunucu konuşmasını siler; kalan kısım soru olamayacak kadar kısaysa dokunmaz."""
+    t, onceki = soru.strip(), None
+    while t != onceki:
+        onceki = t
+        for kalip in SUNUCU_SOZLERI:
+            t = kalip.sub("", t, count=1)
+    if t == soru.strip() or len(t) < 20:
+        return soru
+    if t.count('"') == 1:  # silinen kısımda kalan ya da altyazıda hiç kapanmamış tırnak
+        t = t[1:] if t[0] == '"' else '"' + t
+    return tr_ilk_buyuk(t)
+
+
+# Altyazının yanlış yazdığı cevaplar (norm() hali) -> doğrusu
+CEVAP_DUZELTME = {"montre boğazlar": "Montrö Boğazlar", "yeni yenihan": "Yenihan", "akçe karagün": "Ak akçe kara gün",
+                  "karola": "Karyola", "aman aman": "Amman", "kontr kontr": "Kontrpiye",
+                  "tüo vermek": "Tüyo vermek", "yağ nasip": "Ya nasip", "kası çizmesi": "Kasık çizmesi",
+                  "pedy": "Ayaklı ansiklopedi"}
+# Bu sorularda cevap gerçekten iki kez aynı kelime olabilir (şarkı, dizi adı gibi), tekrar silinmez
+TEKRARLI_AD_RE = re.compile(r"şarkı|türkü|albüm|beste|eser|film|dizi|roman|kitap|şiir|oyun|ikileme", re.I)
+
+
+@functools.lru_cache(maxsize=1)
+def _sozluk_basliklari():
+    if not os.path.exists(SOZLUK_DOSYASI):
+        return frozenset()
+    with gzip.open(SOZLUK_DOSYASI, "rt", encoding="utf-8") as f:
+        return frozenset(sozluk_anahtari(b) for b, _ in json.load(f))
+
+
+def cevap_duzelt(soru, cevap):
+    """Bilinen altyazı hatalarını düzeltir; sunucunun iki kez söylediği cevabı teke indirir: "Korno korno" -> "Korno".
+    "yavaş yavaş" gibi sözlükte ikileme olarak bulunanlara dokunmaz."""
+    cevap = CEVAP_DUZELTME.get(norm(cevap), cevap)
+    k = cevap.split()
+    if len(k) == 2 and norm(k[0]) == norm(k[1]) and not TEKRARLI_AD_RE.search(soru):
+        basliklar = _sozluk_basliklari()
+        if sozluk_anahtari(k[0]) in basliklar and sozluk_anahtari(cevap) not in basliklar:
+            return k[0]
+    return cevap
+
+
+def bosluk_duzelt(soru, cevap):
+    """Boşluk doldurma sorusunda baştaki sunucu sözünü siler, cevapta yalnızca boşluğa gelen kısmı bırakır:
+    "... noktası" + "Direnek noktası" -> "Direnek"."""
+    soru = tr_ilk_buyuk(sunucu_sozunu_sil(soru).strip())
+    if soru.count("...") != 1:
+        return soru, cevap
+    once, sonra = soru.split("...")
+    once = norm(re.split(r"[.!?:]\s", once)[-1]).split()
+    sonra = norm(sonra).split()
+    k = cevap.split()
+
+    def ayni(a, b):  # "üstü" / "üstüne" gibi ek farklarını da aynı say
+        a, b = norm(a), norm(b)
+        return a == b or (min(len(a), len(b)) >= 4 and (a.startswith(b) or b.startswith(a)))
+
+    if sonra and len(k) > len(sonra) and all(map(ayni, k[-len(sonra):], sonra)):
+        k = k[:-len(sonra)]
+    if once and len(k) > len(once) and all(map(ayni, k, once)):
+        k = k[len(once):]
+    yari = len(k) // 2
+    if yari and norm(" ".join(k[:yari])) == norm(" ".join(k[yari:])):  # sunucu cevabı iki kez söylemiş
+        k = k[:yari]
+    return soru, cevap_duzelt(soru, " ".join(k))
+
+
+def harf_bilgisi(c):
+    """Cevabın harf sayısından türeyen havuz alanları."""
+    n = len(c.replace(" ", ""))
+    return {
+        "harf_deseni": "+".join(str(len(k)) for k in c.split()),
+        "harf_sayisi": n,
+        "zorluk": "kolay" if n <= 6 else ("orta" if n <= 10 else "zor"),
+        "puan": n * 10, "tur": 1 if n <= 8 else 2,
+    }
+
+
+def harfiyen_kaydi(soru, cevap, kategori="", guven="yuksek", kaynak="benbilirim"):
+    """Ham soruyu Harfiyen havuz kaydına çevirir. (kayıt, None) ya da (None, red nedeni)."""
+    soru = sunucu_sozunu_sil(soru)
+    if SORU_DEGIL_RE.search(soru):
+        return None, "soru değil, sunucu açıklaması"
+    if "..." in soru:
+        soru, cevap = bosluk_duzelt(soru, cevap)
+    cevap = cevap_duzelt(soru, cevap)
     c = re.sub(r"\s+", " ", tr_buyuk(cevap)).strip(" .,;:!?\"'’")
     if not c or any(ch not in HARF_KUMESI for ch in c):
         return None, "cevapta rakam/özel karakter var"
-    n = len(c.replace(" ", ""))
-    if not 4 <= n <= 15:
-        return None, "cevap 4-15 harf dışında"
     t = re.sub(r"\s+", " ", soru).strip()
-    if "..." in t:  # rstrip'ten ÖNCE bak: sonda kalan "..." boşluk işaretidir
-        return None, "boşluk doldurma sorusu"
-    t = t.rstrip(".")
+    if not t.endswith("..."):  # sondaki "..." doldurulacak boşluktur, korunur
+        t = t.rstrip(".")
     if "?" in t:
         return None, "soru işareti içeriyor"
-    if re.search(r"[.!]\s", t):
+    # Boşluk doldurmada "Tanım. ... Nehri" biçimi tek soru sayılır: boşluklu son parça cümle sayımına girmez
+    govde = re.sub(r"[.!]\s+[^.!]*\.\.\.[^.!]*$", "", t).replace("...", "_")
+    if "..." in t:
+        govde = re.sub(r"(\d)\.(?=\s[a-zçğıöşü])", r"\1", govde)  # "15. yüzyılda": sıra sayısı cümle sonu değildir
+    if re.search(r"[.!]\s", govde):
         return None, "birden fazla cümle"
     if not 20 <= len(t) <= 170:
         return None, "tanım çok kısa/uzun"
@@ -668,14 +810,10 @@ def harfiyen_kaydi(soru, cevap, kategori="", guven="yuksek"):
     tb = tr_buyuk(t)
     if any(len(k) >= 4 and k[:4] in tb for k in c.split()):
         return None, "cevabın kökü tanımda geçiyor"
-    tur = 1 if n <= 8 else 2
     return {
         "kategori": "deyim" if re.search(r"deyim|tabir|söz", kategori or "", re.I) else "kelime",
-        "tanim": t, "cevap": c,
-        "harf_deseni": "+".join(str(len(k)) for k in c.split()),
-        "harf_sayisi": n,
-        "zorluk": "kolay" if n <= 6 else ("orta" if n <= 10 else "zor"),
-        "puan": n * 10, "durum": "aday", "tur": tur, "kaynak": "benbilirim", "guven": guven,
+        "tanim": t, "cevap": c, **harf_bilgisi(c),
+        "durum": "aday", "kaynak": kaynak, "guven": guven,
     }, None
 
 
@@ -685,57 +823,300 @@ def kapsama_raporu(kayitlar):
         cevaplar = {tr_buyuk(k["cevap"]) for k in kayitlar if alt <= len(k["cevap"].replace(" ", "")) <= ust}
         sayilar = {h: sum(h in c for c in cevaplar) for h in HARFIYEN_HARFLER}
         az = [h for h, s in sayilar.items() if s < 3]
-        print(f"  Tur {tur} ({alt}-{ust} harf): {len(cevaplar)} soru | harf başına en az: "
+        aralik = f"en çok {ust}" if tur == 1 else f"{alt} ve üstü"
+        print(f"  Tur {tur} ({aralik} harf): {len(cevaplar)} soru | harf başına en az: "
               f"{min(sayilar.values())} | az olanlar (<3): {' '.join(az) or 'yok'}")
 
 
-def harfiyen_aktar(dogrudan=False, sessiz=False):
-    """Ben Bilirim sorularını Harfiyen havuz biçimine çevirip Supabase'deki harfiyen_sorular'a yazar.
-    Varsayılan: hepsi 'aday' olarak girer. dogrudan=True: güveni yüksek olanlar 'onaylandi' (oyuna girer)."""
+KONTROL_PROMPTU = """Aşağıda Türkçe bir kelime oyununa eklenecek tanım-cevap çiftleri var. Otomatik altyazıdan
+geldikleri için yazım hatası ya da yanlış cevap içerebilirler. Oyuncu tanımı okuyup cevabı harf harf bulur.
+Tanımdaki "..." cevabın yerleşeceği boşluktur. Her çift için karar ver:
+
+- "uygun": cevap tanımın anlamına uyuyor ve doğru yazılmış.
+- "duzelt": cevap doğru ama cevapta ya da tanımda yazım/altyazı hatası var ("Bolonya" -> "Polonya",
+  "Rabtiye" -> "Raptiye"). İkisinin de doğru halini yaz. Yalnızca yazımı düzelt, başka bir cevap önerme,
+  tanımı yeniden yazma.
+- "uygunsuz": cevap tanıma uymuyor, tanım anlaşılmıyor ya da eksik, veya doğruluğundan emin değilsin.
+  Yanlış soru eklemektense doğru soruyu elemek daha iyidir.
+
+Cevap büyük harfle verilir; büyük harf, noktalama ve kesme işareti eksikliği hata değildir.
+Her çift için bir sonuç döndür. "neden" alanına "duzelt" ve "uygunsuz" için kısa bir açıklama yaz, "uygun" için
+boş bırak. "tanim" ve "cevap" alanlarını yalnızca "duzelt" için doldur, diğerlerinde boş bırak.
+
+SADECE JSON döndür: {"sonuclar": [{"no": 1, "karar": "uygun|duzelt|uygunsuz", "tanim": "", "cevap": "", "neden": ""}]}
+
+ÇİFTLER:
+__LISTE__"""
+
+KONTROL_SEMASI = {
+    "type": "object", "additionalProperties": False, "required": ["sonuclar"],
+    "properties": {"sonuclar": {"type": "array", "items": {
+        "type": "object", "additionalProperties": False,
+        "required": ["no", "karar", "tanim", "cevap", "neden"],
+        "properties": {
+            "no": {"type": "integer"},
+            "karar": {"type": "string", "enum": ["uygun", "duzelt", "uygunsuz"]},
+            "tanim": {"type": "string"}, "cevap": {"type": "string"}, "neden": {"type": "string"},
+        },
+    }}},
+}
+
+
+def _kontrol_anahtari(k):
+    return f"{KONTROL}|{norm(k['tanim'])}|{norm(k['cevap'])}"
+
+
+def _model_kontrolu(kayitlar):
+    """Kayıtları modele kontrol ettirir. {anahtar: sonuç} döndürür; yanıt alınamayanlar sözlükte yer almaz."""
+    sonuclar = {}
+    if os.path.exists(KONTROL_ONBELLEK):
+        with open(KONTROL_ONBELLEK, encoding="utf-8") as f:
+            sonuclar = json.load(f)
+    sorulacak = [k for k in kayitlar if _kontrol_anahtari(k) not in sonuclar]
+    for i in range(0, len(sorulacak), 25):
+        grup = sorulacak[i : i + 25]
+        print(f"  Anlam ve yazım kontrolü ({KONTROL}): {i + len(grup)}/{len(sorulacak)}")
+        prompt = KONTROL_PROMPTU.replace(
+            "__LISTE__", "\n".join(f"{n}. TANIM: {k['tanim']} | CEVAP: {k['cevap']}" for n, k in enumerate(grup, 1)))
+        try:
+            ham = _ollama(prompt) if KONTROL == "ollama" else _anthropic(prompt, 16000, KONTROL_SEMASI)
+            yanit = json_ayikla(ham)
+        except Exception as e:
+            print(f"  Kontrol yapılamadı, kalan sorular eklenmedi: {type(e).__name__}: {e}")
+            break
+        for y in yanit:
+            if (isinstance(y, dict) and y.get("no") in range(1, len(grup) + 1)
+                    and y.get("karar") in ("uygun", "duzelt", "uygunsuz")):
+                sonuclar[_kontrol_anahtari(grup[y["no"] - 1])] = y
+        with open(KONTROL_ONBELLEK, "w", encoding="utf-8") as f:
+            json.dump(sonuclar, f, ensure_ascii=False, indent=1)
+    return sonuclar
+
+
+# Tanımlarda sık geçen, anlam karşılaştırmasına katkısı olmayan sözler
+DOLGU_KOKLERI = ("anlam", "manas", "kelim", "sözcü", "ifade", "deyim", "tabir")
+DOLGU_SOZLERI = set("bir ve veya ya da ile için olan gibi adı ad verilen kullanılan gelen genellikle bazı çok daha "
+                    "en bu o şey kimse olarak".split())
+_SAPKASIZ = str.maketrans("âîûÂÎÛ", "aiuAİU")
+
+
+def sozluk_anahtari(s):
+    """Madde başlığını karşılaştırma için sadeleştirir: şapka, boşluk, tire ve parantez içi atılır."""
+    s = re.sub(r"\([^)]*\)", "", s).translate(_SAPKASIZ).replace("-", " ")
+    return norm(s).replace(" ", "")
+
+
+class Sozluk:
+    """TDK sözlüğünde cevabı ve tanımı arar. Benzerlik, ortak kelime köklerinin nadirlik ağırlıklı oranıdır (0-1)."""
+    DOGRULA = 0.20          # cevabın kendi sözlük anlamı tanıma bu kadar benziyorsa doğru say
+    DUZELT = 0.45           # sözlükte olmayan cevabı düzeltmek için gereken anlam benzerliği...
+    DUZELT_YAZIM = 0.75     # ...ve yazım benzerliği
+
+    def __init__(self, yol=SOZLUK_DOSYASI):
+        if not os.path.exists(yol):
+            sys.exit(f"Sözlük dosyası bulunamadı: {yol}")
+        with gzip.open(yol, "rt", encoding="utf-8") as f:
+            maddeler = json.load(f)  # [[başlık, [anlam, ...]], ...]
+        # Yalnızca büyük harfle yazılan başlıklar özel addır ("Türk"); "Güneş/güneş" gibi ikisi de olanlar sayılmaz
+        self.cins_adlar = {b for b, _ in maddeler if not b[:1].isupper()}
+        self.ozel_adlar = {b for b, _ in maddeler if b[:1].isupper()}
+        self.anlamlar, self.basliklar = [], collections.defaultdict(list)  # başlık anahtarı -> anlam sıraları
+        sayac, self.dizin = collections.Counter(), collections.defaultdict(list)
+        for baslik, anlamlar in maddeler:
+            sira = self.basliklar[sozluk_anahtari(baslik)]
+            for a in anlamlar:
+                kokler = self.kokler(a)
+                sira.append(len(self.anlamlar))
+                for k in kokler:
+                    self.dizin[k].append(len(self.anlamlar))
+                sayac.update(kokler)
+                self.anlamlar.append((baslik, kokler))
+        n = len(self.anlamlar)
+        self.nadirlik = collections.defaultdict(lambda: math.log(n), {k: math.log(n / (1 + c)) for k, c in sayac.items()})
+        self.boylar = [self._boy(k) for _, k in self.anlamlar]
+
+    @staticmethod
+    def kokler(metin):
+        return {w[:5] for w in norm(metin.translate(_SAPKASIZ)).split()
+                if len(w) > 2 and w not in DOLGU_SOZLERI and not w.startswith(DOLGU_KOKLERI)}
+
+    def _boy(self, kokler):
+        return math.sqrt(sum(self.nadirlik[k] ** 2 for k in kokler)) or 1
+
+    def bak(self, tanim, cevap):
+        """("dogru", None), ("duzelt", yeni cevap) ya da ("bilinmiyor", None)."""
+        kokler = self.kokler(tanim.replace("...", " "))
+        puan = collections.Counter()
+        for k in kokler:
+            for i in self.dizin.get(k, ()):
+                puan[i] += self.nadirlik[k] ** 2
+        boy = self._boy(kokler)
+        benzerlik = {i: p / (boy * self.boylar[i]) for i, p in puan.items()}
+
+        adaylar = [cevap]
+        if tanim.count("...") == 1:  # "... gibi" + "Hokka": sözlükte "hokka gibi" olarak da ara
+            once, sonra = tanim.split("...")
+            once_son = re.split(r"[.!?:]\s", once)[-1]
+            adaylar.append(f"{once_son} {cevap} {sonra}")
+        anahtarlar = [sozluk_anahtari(a) for a in adaylar]
+        bulunan = [i for a in anahtarlar for i in self.basliklar.get(a, ())]
+        if any(benzerlik.get(i, 0) >= self.DOGRULA for i in bulunan):
+            return "dogru", None
+        if any(a in self.basliklar for a in anahtarlar):
+            return "bilinmiyor", None  # doğru yazılmış bir kelime; yalnızca anlamı doğrulanamadı
+        en_iyi = max(((b, self.anlamlar[i][0]) for i, b in benzerlik.items() if b >= self.DUZELT and max(
+            difflib.SequenceMatcher(None, a, sozluk_anahtari(self.anlamlar[i][0])).ratio() for a in anahtarlar
+        ) >= self.DUZELT_YAZIM), default=None)
+        return ("duzelt", re.sub(r"\s*\([^)]*\)\s*", " ", en_iyi[1]).strip()) if en_iyi else ("bilinmiyor", None)
+
+
+def kontrol_et(kayitlar):
+    """Otomatik kontrol. (geçenler, [(kayıt, eleme nedeni)], [doğrulanamadan geçenler]) döndürür;
+    geçenlerde yazım düzeltilmiş olabilir."""
+    if KONTROL not in ("sozluk", "claude", "ollama"):
+        sys.exit(f"BILIRIM_KONTROL '{KONTROL}' olamaz: sozluk, claude ya da ollama yaz.")
+    gecen, kalan, belirsiz = [], [], []
+
+    def duzelt(k, tanim, cevap):
+        yeni, neden = harfiyen_kaydi(tanim, cevap, k["kategori"], k["guven"], k["kaynak"])
+        if not yeni:
+            kalan.append((k, f"düzeltilince kurala uymadı: {cevap} ({neden})"))
+        elif difflib.SequenceMatcher(None, norm(k["cevap"]), norm(yeni["cevap"])).ratio() < 0.6:
+            kalan.append((k, f"model başka bir cevap önerdi: {yeni['cevap']}"))  # yazım düzeltmesi değil
+        else:
+            if yeni["cevap"] != k["cevap"]:
+                print(f"  Düzeltildi: {k['cevap']} -> {yeni['cevap']}")
+            gecen.append({**k, **yeni, "kategori": k["kategori"]})
+
+    if not kayitlar:
+        return gecen, kalan, belirsiz
+    sozluk = Sozluk()
+    for k in kayitlar:
+        sonuc, cevap = sozluk.bak(k["tanim"], k["cevap"])
+        if sonuc == "dogru":
+            gecen.append(k)
+        elif sonuc == "duzelt":
+            duzelt(k, k["tanim"], cevap)
+        else:
+            belirsiz.append(k)
+    print(f"  Sözlük kontrolü: {len(kayitlar)} sorunun {len(kayitlar) - len(belirsiz)} tanesi doğrulandı ya da düzeltildi.")
+    if KONTROL == "sozluk":
+        return gecen + belirsiz, kalan, belirsiz
+
+    sonuclar = _model_kontrolu(belirsiz)
+    for k in belirsiz:
+        s = sonuclar.get(_kontrol_anahtari(k))
+        if not s:
+            kalan.append((k, "kontrol edilemedi, sonraki çalıştırmada yeniden denenir"))
+        elif s["karar"] == "uygun":
+            gecen.append(k)
+        elif s["karar"] == "uygunsuz":
+            kalan.append((k, f"anlam kontrolü: {s.get('neden') or 'cevap tanıma uymuyor'}"))
+        else:
+            duzelt(k, s.get("tanim") or k["tanim"], s.get("cevap") or k["cevap"])
+    return gecen, kalan, []
+
+
+def duzeltmeleri_oku():
+    """Elle düzeltilmiş soruları okur: {norm(eski tanım): (yeni tanım, yeni cevap)}. Cevabı boş olanlar oyuna
+    alınmaz. Dosya yoksa boş döner."""
+    if not os.path.exists(DUZELTILENLER_CSV):
+        return {}
+    with open(DUZELTILENLER_CSV, newline="", encoding="utf-8-sig") as f:
+        return {norm(s["eski_tanim"]): (s["tanim"].strip(), s["cevap"].strip()) for s in csv.DictReader(f)}
+
+
+def harfiyen_aktar(sessiz=False):
+    """Toplanan soruları (Ben Bilirim, Parolla) Harfiyen biçimine çevirir, otomatik kontrolden geçirir ve geçenleri doğrudan oyuna
+    ekler (harfiyen_sorular, durum='onaylandi'). Önceden kalmış adaylar da kontrol edilir. Elenenler dosyaya yazılır.
+    duzeltilenler.csv'de düzeltilmiş hali bulunan soruların yerine o hali, tekrar kontrol edilmeden eklenir."""
     con = db_ac()
     gorulen = {norm(c) for c in hdb.havuz_cevaplari(con)}  # reddedilenler de: tekrar önerilmesin
+    adaylar = hdb.havuz_kayitlari(con, ("aday",))
+    aday_cevap = {norm(k["cevap"]) for k in adaylar}
 
-    yeni, red = [], collections.Counter()
-    for soru, cevap, kat, guven in con.execute(
-        f"SELECT soru, cevap, kategori, guven FROM {SORULAR} WHERE guven != 'gorsel' ORDER BY id"
+    duzeltmeler = duzeltmeleri_oku()
+    yeni, duzeltilen, elenen, tekrar, bu_tur = [], [], [], 0, set()
+    for soru, cevap, kat, guven, video_id in con.execute(
+        f"SELECT soru, cevap, kategori, guven, video_id FROM {SORULAR} WHERE guven != 'gorsel' ORDER BY id"
     ):
-        kayit, neden = harfiyen_kaydi(soru, cevap, kat, guven)
+        kaynak = PAROLLA_ID if video_id == PAROLLA_ID else "benbilirim"
+        duzeltme = duzeltmeler.get(norm(soru))
+        if duzeltme:
+            soru, cevap = duzeltme
+            if not cevap:  # doğrusu bulunamadığı için bilerek dışarıda bırakılan soru
+                continue
+            guven = "onayli"
+        kayit, neden = harfiyen_kaydi(soru, cevap, kat, guven, kaynak)
         if not kayit:
-            red[neden] += 1
-        elif norm(kayit["cevap"]) in gorulen:
-            red["havuzda zaten var (aynı cevap)"] += 1
+            elenen.append((soru, cevap, neden))
+        elif {norm(kayit["cevap"]), norm(cevap)} & (gorulen | bu_tur):  # kısaltılmadan önceki hali de sayılır
+            tekrar += 1
         else:
-            gorulen.add(norm(kayit["cevap"]))
-            yeni.append(kayit)
+            bu_tur.add(norm(kayit["cevap"]))
+            (duzeltilen if duzeltme else yeni).append(kayit)
 
-    if dogrudan:  # yalnızca güveni yüksek olanlar doğrudan oyuna girer, şüphelileri adaya bırak
-        dogru = [{**k, "durum": "onaylandi"} for k in yeni if k["guven"] != "dusuk"]
-        bekleyen = [k for k in yeni if k["guven"] == "dusuk"]
-        hdb.havuza_ekle(con, dogru + bekleyen)
-        con.commit()
-        print(f"Harfiyen: {len(dogru)} soru doğrudan havuza eklendi, {len(bekleyen)} şüpheli soru adaylara kaldı.")
-    else:
-        hdb.havuza_ekle(con, yeni)
-        con.commit()
-        print(f"Harfiyen: {len(yeni)} yeni aday Supabase'e ({HAVUZ}) yazıldı.")
-        print("  İncelemek için: python bilirim.py harfiyen-onayla")
-    if not sessiz or yeni:
-        t1 = sum(k["tur"] == 1 for k in yeni)
-        print(f"  Tur 1: {t1}, Tur 2: {len(yeni) - t1}")
-        if red and not sessiz:
-            print("  Uygun olmadığı için elenenler:")
-            for neden, n in red.most_common():
-                print(f"    {n:4}  {neden}")
-        print("  Havuz kapsaması (onaylı + aday):")
-        kapsama_raporu(hdb.havuz_kayitlari(con, ("onaylandi", "aday")))
+    gecen, kalan, belirsiz = kontrol_et(adaylar + yeni)
+    gecen = duzeltilen + gecen
+    elenen += [(k["tanim"], k["cevap"], neden) for k, neden in kalan]
+    eklenecek, terfi = [], 0
+    alanlar = [a for a in hdb.HAVUZ_ALANLARI if a not in ("durum", "kaynak")]
+    eklenen_cevap = gorulen - aday_cevap
+    # Düzeltilen cevap havuzdaki başka bir soruyla ya da bekleyen bir adayla aynı olabilir
+    for k in gecen:
+        c = norm(k["cevap"])
+        eski = next((a for a in adaylar if a["id"] == k.get("id")), None) if "id" in k else None
+        if c in eklenen_cevap or (c in aday_cevap and not (eski and norm(eski["cevap"]) == c)):
+            tekrar += 1
+            continue
+        eklenen_cevap.add(c)
+        if eski:
+            con.execute(f"UPDATE {HAVUZ} SET {', '.join(a + '=%s' for a in alanlar)}, durum='onaylandi' WHERE id=%s",
+                        [k.get(a) for a in alanlar] + [k["id"]])
+            terfi += 1
+        else:
+            eklenecek.append({**k, "durum": "onaylandi"})
+    hdb.havuza_ekle(con, eklenecek)
+    con.commit()
+
+    with open(ELENENLER_CSV, "w", newline="", encoding="utf-8-sig") as f:
+        w = csv.writer(f)
+        w.writerow(["tanim", "cevap", "neden"])
+        w.writerows(elenen)
+    print(f"Harfiyen: {len(eklenecek) + terfi} soru oyuna eklendi, {tekrar} soru zaten vardı, "
+          f"{len(elenen)} soru elendi (nedenleri: {ELENENLER_CSV}).")
+    if belirsiz:  # her çalıştırmada üzerine yazılmasın diye ekleyerek tutulur
+        yeni_dosya = not os.path.exists(DOGRULANMAYANLAR_CSV)
+        with open(DOGRULANMAYANLAR_CSV, "a", newline="", encoding="utf-8-sig" if yeni_dosya else "utf-8") as f:
+            w = csv.writer(f)
+            if yeni_dosya:
+                w.writerow(["tanim", "cevap"])
+            w.writerows((k["tanim"], k["cevap"]) for k in belirsiz)
+        print(f"  {len(belirsiz)} soru sözlükten doğrulanamadan eklendi (liste: {DOGRULANMAYANLAR_CSV}).")
+    if elenen and not sessiz:
+        for neden, n in collections.Counter(e[2].split(":")[0] for e in elenen).most_common():
+            print(f"    {n:4}  {neden}")
+    if not sessiz or eklenecek or terfi:
+        print("  Havuz kapsaması:")
+        kapsama_raporu(hdb.havuz_kayitlari(con, ("onaylandi",)))
 
 
-def harfiyen_onayla():
-    """Supabase'deki aday soruları tek tek onayla -> oyuna girer (durum = onaylandi)."""
+def harfiyen_onayla(hepsi=False):
+    """Supabase'deki aday soruları tek tek onayla -> oyuna girer (durum = onaylandi).
+    hepsi=True: sormadan bütün adayları (⚠ doğrulanmamışlar dahil) tek seferde onaylar."""
     con = db_ac()
     adaylar = hdb.havuz_kayitlari(con, ("aday",))
     if not adaylar:
         print("Onay bekleyen aday yok.")
+        return
+    if hepsi:
+        n = con.execute(
+            f"UPDATE {HAVUZ} SET durum='onaylandi' WHERE durum='aday' AND id = ANY(%s)",
+            ([k["id"] for k in adaylar],),
+        ).rowcount
+        con.commit()
+        supheli = sum(k.get("guven") == "dusuk" for k in adaylar)
+        print(f"{n} aday onaylandı ve havuza eklendi ({supheli} tanesi ⚠ doğrulanmamıştı).")
         return
     print(f"{len(adaylar)} aday var.  Enter = onayla,  d = düzelt,  r = reddet,  q = çık\n")
     onaylanan = reddedilen = 0
@@ -776,14 +1157,62 @@ def harfiyen_onayla():
     print(f"\n{onaylanan} soru havuza eklendi, {reddedilen} reddedildi, {kalan} aday beklemede.")
 
 
-def hazirla(csv_yolu="sorular.csv", html_yolu="quiz.html", dogrudan=False):
+def sunucu_temizle():
+    """Oyundaki (ve onay bekleyen) sorulardan sunucu konuşmasını siler, bilinen cevap hatalarını düzeltir, soru
+    olmayanları oyundan çıkarır. Önce listeyi gösterip onay ister; eski halleri SUNUCU_YEDEK_CSV dosyasına ekler."""
+    con = db_ac()
+    kullanilan = {norm(c) for c in hdb.havuz_cevaplari(con)}
+    degisen, cikan = [], []
+    for k in hdb.havuz_kayitlari(con):
+        if SORU_DEGIL_RE.search(k["tanim"]):
+            cikan.append((k, "soru değil"))
+            continue
+        tanim, cevap = sunucu_sozunu_sil(k["tanim"]), tr_buyuk(cevap_duzelt(k["tanim"], k["cevap"]))
+        if norm(cevap) == norm(k["cevap"]):
+            cevap = k["cevap"]
+        elif norm(cevap) in kullanilan:  # havuzda her cevap bir kez bulunabilir
+            cikan.append((k, f"doğru cevabı {cevap} olan başka bir soru zaten var"))
+            continue
+        if (tanim, cevap) != (k["tanim"], k["cevap"]):
+            kullanilan.add(norm(cevap))
+            degisen.append((k, tanim, cevap))
+    if not degisen and not cikan:
+        print("Temizlenecek soru yok.")
+        return
+    for k, tanim, cevap in degisen:
+        print(f"eski: {k['tanim']}  [{k['cevap']}]\nyeni: {tanim}  [{cevap}]\n")
+    for k, neden in cikan:
+        print(f"oyundan çıkarılacak ({neden}): {k['tanim']}  [{k['cevap']}]")
+    print(f"\n{len(degisen)} soru düzeltilecek, {len(cikan)} kayıt oyundan çıkarılacak.")
+    if input("Uygulamak için e yaz, vazgeçmek için Enter: ").strip().lower() != "e":
+        print("Vazgeçildi, hiçbir şey değişmedi.")
+        return
+    yeni_dosya = not os.path.exists(SUNUCU_YEDEK_CSV)
+    with open(SUNUCU_YEDEK_CSV, "a", newline="", encoding="utf-8-sig" if yeni_dosya else "utf-8") as f:
+        w = csv.writer(f)
+        if yeni_dosya:
+            w.writerow(["id", "eski_cevap", "eski_tanim", "yeni_tanim", "eski_durum", "yeni_cevap"])
+        w.writerows([k["id"], k["cevap"], k["tanim"], tanim, k["durum"], cevap] for k, tanim, cevap in degisen)
+        w.writerows([k["id"], k["cevap"], k["tanim"], "", k["durum"], ""] for k, _ in cikan)
+    for k, tanim, cevap in degisen:
+        yeni = {"tanim": tanim}
+        if cevap != k["cevap"]:
+            yeni.update(cevap=cevap, **harf_bilgisi(cevap))
+        con.execute(f"UPDATE {HAVUZ} SET {', '.join(a + '=%s' for a in yeni)} WHERE id=%s", [*yeni.values(), k["id"]])
+    for k, _ in cikan:
+        con.execute(f"UPDATE {HAVUZ} SET durum='reddedildi' WHERE id=%s", (k["id"],))
+    con.commit()
+    print(f"Bitti. Eski halleri: {SUNUCU_YEDEK_CSV}")
+
+
+def hazirla(csv_yolu="sorular.csv", html_yolu="quiz.html"):
     temizle_db()
     disa_aktar(csv_yolu)
     quiz_sayfasi(html_yolu)
-    harfiyen_aktar(sessiz=True, dogrudan=dogrudan)  # Harfiyen adaylarını Supabase'e yazar (dogrudan: güvenliler havuza girer)
+    harfiyen_aktar(sessiz=True)  # kontrolden geçen soruları doğrudan oyuna ekler
 
 
-def otomatik(url, limit=None, dogrula_et=True, csv_yolu="sorular.csv", dogrudan=False):
+def otomatik(url, limit=None, dogrula_et=True, csv_yolu="sorular.csv"):
     con = db_ac()
     videolar = playlist_videolari(url)
     if not videolar:
@@ -821,17 +1250,128 @@ def otomatik(url, limit=None, dogrula_et=True, csv_yolu="sorular.csv", dogrudan=
         print("\nTranskripti alınamayan videolar (elle kopyalayıp 'dosya' komutuyla işleyebilirsin):")
         for vid, baslik in basarisiz:
             print(f"  https://www.youtube.com/watch?v={vid}  {baslik}")
-    hazirla(csv_yolu, dogrudan=dogrudan)
+    hazirla(csv_yolu)
 
 
-def dosya(yol, baslik=None, dogrudan=False):
+def dosya(yol, baslik=None):
     con = db_ac()
     with open(yol, encoding="utf-8") as f:
         metin = f.read()
     vid = "dosya_" + re.sub(r"\W+", "_", os.path.basename(yol))
     n = metni_isle(con, vid, baslik or os.path.basename(yol), metin)
     print(f"{n} yeni soru eklendi.")
-    hazirla(dogrudan=dogrudan)
+    hazirla()
+
+
+# --------------------------------------------------------------------------- Parolla
+CEKIM_EKI_RE = re.compile(r"(?:l[ae]r)?(?:[ıiuü]n|[dt][ae]n?|[ae]|[ıiuü])?$")
+
+
+def tr_kucuk(s):
+    return s.replace("İ", "i").replace("I", "ı").lower()
+
+
+def parolla_tanimi(metin, sozluk):
+    """Tamamı büyük harfli Parolla tanımını normal yazıma çevirir. Özel adlar sözlükten ya da kesme işaretinden
+    ("AFRİKA'NIN") tanınır; sözlükte olmayan ve kesme işareti almayan özel adlar küçük harfle kalır."""
+    metin = re.sub(r"\s+", " ", metin).strip()
+    if metin == tr_buyuk(metin):
+        metin = tr_kucuk(metin).replace("’", "'")
+
+        def ozel_ad(m):
+            w = m.group()
+            if metin[m.end():m.end() + 1] == "'":
+                return tr_ilk_buyuk(w)
+            for kok in (w, CEKIM_EKI_RE.sub("", w)):
+                if kok in sozluk.cins_adlar:
+                    return w
+                if len(kok) > 2 and tr_ilk_buyuk(kok) in sozluk.ozel_adlar:
+                    return tr_ilk_buyuk(w)
+            return w
+        metin = re.sub(r"(?<!')\b[^\W\d_]+", ozel_ad, metin)
+    # "vb." içindeki nokta cümle sonu sanılıp soru elenmesin
+    metin = re.sub(r"\bv[bs]\.?(?=\s|$)", "ve benzeri", metin)
+    metin = re.sub(r"\byada\b", "ya da", metin)   # Parolla'da sık geçen "YADA" yazımı
+    if metin.count('"') == 1:
+        metin = metin.strip('"')
+    return '"' + tr_ilk_buyuk(metin[1:]) if metin.startswith('"') else tr_ilk_buyuk(metin)
+
+
+def parolla_cevabi(tanim, cevap, sozluk):
+    """Parolla kabul edilen yazımları virgülle verir ("Hükümdür, Hükümdar"). Anlamı sözlükten doğrulanan ilkini,
+    yoksa sözlükte bulunan ilkini, o da yoksa en baştakini seçer."""
+    secenekler = [c for c in (re.sub(r"\s+", " ", c).strip() for c in cevap.split(",")) if c]
+    if not secenekler:
+        return ""
+    return (next((c for c in secenekler if sozluk.bak(tanim, c)[0] == "dogru"), None)
+            or next((c for c in secenekler if sozluk_anahtari(c) in sozluk.basliklar), None)
+            or secenekler[0])
+
+
+def parolla_cek(istek, bekle=1.0, bos_sinir=15):
+    """API'yi en çok istek kez çağırır, {parolla id: (soru, cevap)} döndürür. Art arda bos_sinir istek yeni soru
+    getirmezse ya da site hata verirse durur; o ana kadar gelenler kaybolmaz."""
+    sorular, bos = {}, 0
+    for n in range(1, istek + 1):
+        try:
+            r = urllib.request.Request(PAROLLA_URL, headers={"User-Agent": "soru-ajani/1.0", "Accept": "application/json"})
+            with urllib.request.urlopen(r, timeout=30) as y:
+                veri = json.load(y)
+            gelen = {s["id"]: (s["question"], s["answer"]) for s in veri if s.get("question") and s.get("answer")}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:
+            print(f"  Parolla isteği başarısız, durduruldu: {type(e).__name__}: {e}")
+            break
+        bos = 0 if gelen.keys() - sorular.keys() else bos + 1
+        sorular.update(gelen)
+        if n % 10 == 0:
+            print(f"  {n}/{istek} istek, {len(sorular)} farklı soru")
+        if bos >= bos_sinir:
+            break
+        if n < istek:
+            time.sleep(bekle)  # siteyi yorma
+    return sorular
+
+
+def parolla(istek=None, dene=False):
+    """Parolla'nın sınırsız modundan soru çeker. dene=True: veritabanına dokunmaz, sonucu CSV'ye yazar."""
+    ham = parolla_cek(istek or (5 if dene else 100))
+    if not ham:
+        sys.exit("Parolla'dan soru alınamadı.")
+    sozluk = Sozluk()
+    sorular = []
+    for soru, cevap in ham.values():
+        tanim = parolla_tanimi(soru, sozluk)
+        cevap = parolla_cevabi(tanim, cevap, sozluk)
+        if re.search(r"simgesi|sembolü|kısaltması", tanim) and len(cevap) <= 3:
+            continue  # "Zirkonyum'un simgesi" -> "zr": kelime değil
+        sorular.append((tanim, cevap))
+    print(f"Parolla: {len(ham)} farklı soru alındı.")
+
+    if dene:
+        kayitlar, elenen = [], []
+        for tanim, cevap in sorular:
+            kayit, neden = harfiyen_kaydi(tanim, cevap, kaynak=PAROLLA_ID)
+            kayitlar.append(kayit) if kayit else elenen.append((tanim, cevap, neden))
+        gecen, kalan, belirsiz = kontrol_et(kayitlar)
+        elenen += [(k["tanim"], k["cevap"], neden) for k, neden in kalan]
+        supheli = {id(k) for k in belirsiz}
+        with open(PAROLLA_ONIZLEME_CSV, "w", newline="", encoding="utf-8-sig") as f:
+            w = csv.writer(f)
+            w.writerow(["tanim", "cevap", "durum"])
+            w.writerows((k["tanim"], k["cevap"], "sözlükten doğrulanamadı" if id(k) in supheli else "doğrulandı")
+                        for k in gecen)
+            w.writerows((t, c, f"elendi: {neden}") for t, c, neden in elenen)
+        print(f"Deneme: {len(gecen)} soru eklenebilir, {len(elenen)} soru elenir. Oyuna bir şey eklenmedi "
+              f"(liste: {PAROLLA_ONIZLEME_CSV}).")
+        return
+
+    con = db_ac()
+    con.execute(f"INSERT INTO {VIDEOLAR}(video_id, baslik, islendi) VALUES (%s,%s,1) ON CONFLICT (video_id) DO NOTHING",
+                (PAROLLA_ID, "Parolla"))
+    yeni = sum(bool(soru_ekle(con, PAROLLA_ID, {"soru": t, "cevap": c, "kategori": "Parolla"})) for t, c in sorular)
+    con.commit()
+    print(f"  {yeni} yeni soru kaydedildi.")
+    hazirla()
 
 
 # ------------------------------------------------------------------ kullanım komutları
@@ -872,6 +1412,9 @@ def istatistik():
     print(f"Doğrulanamayan (⚠): {supheli}")
     for kat, n in con.execute(f"SELECT kategori, COUNT(*) FROM {SORULAR} GROUP BY kategori ORDER BY 2 DESC"):
         print(f"  {kat}: {n}")
+    havuz = dict(con.execute(f"SELECT durum, COUNT(*) FROM {HAVUZ} GROUP BY durum").fetchall())
+    print(f"Harfiyen havuzu: {havuz.get('onaylandi', 0)} onaylı (oyunda), {havuz.get('aday', 0)} onay bekleyen aday, "
+          f"{havuz.get('reddedildi', 0)} reddedilmiş")
 
 
 def main():
@@ -883,12 +1426,16 @@ def main():
     a.add_argument("--limit", type=int)
     a.add_argument("--dogrulama-yok", action="store_true", help="ikinci doğrulama çağrısını atla (Ollama modunda zaten kapalı)")
     a.add_argument("--csv", default="sorular.csv")
-    a.add_argument("--havuza-ekle", action="store_true", help="güveni yüksek soruları onaysız doğrudan Harfiyen havuzuna ekle (şüpheliler adayda kalır)")
+    a.add_argument("--havuza-ekle", action="store_true", help="artık gerekmez: sorular zaten doğrudan eklenir")
 
     d = alt.add_parser("dosya", help="elle kopyalanmış transkript dosyasını işle")
     d.add_argument("yol")
     d.add_argument("--baslik")
-    d.add_argument("--havuza-ekle", action="store_true", help="güveni yüksek soruları doğrudan Harfiyen havuzuna ekle")
+    d.add_argument("--havuza-ekle", action="store_true", help="artık gerekmez: sorular zaten doğrudan eklenir")
+
+    pa = alt.add_parser("parolla", help="Parolla'nın sınırsız modundan soru çek, kontrol et, oyuna ekle")
+    pa.add_argument("--istek", type=int, help="kaç istek atılsın (her istek en çok 26 soru; varsayılan 100, --dene ile 5)")
+    pa.add_argument("--dene", action="store_true", help=f"oyuna ekleme, sonucu {PAROLLA_ONIZLEME_CSV} dosyasına yaz")
 
     c = alt.add_parser("disa-aktar")
     c.add_argument("yol", nargs="?", default="sorular.csv")
@@ -902,16 +1449,20 @@ def main():
 
     alt.add_parser("istatistik")
     alt.add_parser("incele", help="⚠ şüpheli soruları tek tek onayla/düzelt/sil")
-    alt.add_parser("hazirla", help="temizlik + sorular.csv + quiz.html + Harfiyen adayları (otomatik komutu bunu kendisi çalıştırır)")
-    ha = alt.add_parser("harfiyen-aktar", help="soruları Harfiyen havuz biçimine çevir -> Supabase (aday)")
-    ha.add_argument("--dogrudan", action="store_true", help="güveni yüksek soruları onaysız doğrudan havuza ekle")
-    alt.add_parser("harfiyen-onayla", help="Supabase'deki adayları tek tek onayla -> oyuna girer")
+    alt.add_parser("hazirla", help="temizlik + sorular.csv + quiz.html + kontrol + oyuna ekleme (otomatik komutu bunu kendisi çalıştırır)")
+    ha = alt.add_parser("harfiyen-aktar", help="soruları kontrol et, geçenleri doğrudan oyuna ekle")
+    ha.add_argument("--dogrudan", action="store_true", help="artık gerekmez: sorular zaten doğrudan eklenir")
+    alt.add_parser("sunucu-temizle", help="oyundaki sunucu konuşmasını ve bilinen cevap hatalarını düzelt (önce gösterir, onay ister)")
+    ho = alt.add_parser("harfiyen-onayla", help="Supabase'deki adayları tek tek onayla -> oyuna girer")
+    ho.add_argument("--hepsi", action="store_true", help="tek tek sormadan bütün adayları onayla")
 
     arg = p.parse_args()
     if arg.komut == "otomatik":
-        otomatik(arg.url, arg.limit, not arg.dogrulama_yok, arg.csv, arg.havuza_ekle)
+        otomatik(arg.url, arg.limit, not arg.dogrulama_yok, arg.csv)
     elif arg.komut == "dosya":
-        dosya(arg.yol, arg.baslik, arg.havuza_ekle)
+        dosya(arg.yol, arg.baslik)
+    elif arg.komut == "parolla":
+        parolla(arg.istek, arg.dene)
     elif arg.komut == "disa-aktar":
         disa_aktar(arg.yol)
     elif arg.komut == "sor":
@@ -925,9 +1476,11 @@ def main():
     elif arg.komut == "hazirla":
         hazirla()
     elif arg.komut == "harfiyen-aktar":
-        harfiyen_aktar(arg.dogrudan)
+        harfiyen_aktar()
+    elif arg.komut == "sunucu-temizle":
+        sunucu_temizle()
     elif arg.komut == "harfiyen-onayla":
-        harfiyen_onayla()
+        harfiyen_onayla(arg.hepsi)
 
 
 if __name__ == "__main__":
