@@ -1389,3 +1389,15 @@ body { position: relative; }
 
 /* 26. Karşılama: tek isim alanı; katılma kartında sadece oda kodu */
 .join-form { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row; }
+
+/* 27. Uzun cevaplar (16 kutudan fazla): kutular küçülür, kelimeler bölünmeden alt satıra geçer */
+.question-card .letter-row.is-long { flex-wrap: wrap; gap: 3px 5px; }
+.question-card .letter-row.is-long .letter-box { width: calc(var(--kutu) * 0.7); font-size: calc(var(--kutu) * 0.4); border-radius: 9px; }
+@media (min-width: 761px) {
+  .question-card .letter-row.is-long .letter-box.is-break-wide { width: 100% !important; height: 0; min-height: 0; margin: 0; padding: 0; border: 0; box-shadow: none; }
+}
+@media (max-width: 760px) {
+  .question-card .letter-row.is-long { gap: 2px 4px; }
+  .question-card .letter-row.is-long .letter-box { width: calc((100vw - 5rem) / 11 - 4px); max-width: var(--kutu); font-size: 0.9375rem; border-radius: 7px; }
+  .question-card .letter-row.is-long .letter-box.is-break-narrow { width: 100% !important; max-width: none; height: 0; min-height: 0; margin: 0; padding: 0; border: 0; box-shadow: none; }
+}

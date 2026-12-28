@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 
@@ -8,8 +9,9 @@ public sealed record QuestionItem(string Definition, string Answer, int LetterCo
 /// <summary>
 /// Harfiyen soru bankası ve 24 harflik pano oluşturucu.
 /// 24 Harf: A, B, C, Ç, D, E, F, G, H, İ, K, L, M, N, O, P, R, S, Ş, T, U, Ü, Y, Z
-/// 1. Tur: 4-8 Harf (40-80 Puan)
-/// 2. Tur: 9-15 Harf (90-150 Puan)
+/// 1. Tur: En çok 8 harf
+/// 2. Tur: 9 ve daha çok harf (üst sınır yok)
+/// Puan: harf sayısı x 10
 /// Her harf kutusundaki sorunun cevabında o harf mutlaka yer alır.
 /// </summary>
 public sealed class QuestionBank
@@ -27,6 +29,8 @@ public sealed class QuestionBank
     private sealed record PoolSnapshot(IReadOnlyList<QuestionItem> AllQuestions, IReadOnlySet<string> PoolAnswers);
 
     private volatile PoolSnapshot _pool;
+    // Cevap -> en son sorulduğu an. Tüm odalar için ortaktır; yeni panolarda en eski sorulanlar önce seçilir.
+    private readonly ConcurrentDictionary<string, DateTime> _lastAsked = new(StringComparer.Ordinal);
     private readonly SupabaseRest _supabase;
     private readonly ILogger<QuestionBank> _logger;
 
@@ -148,15 +152,23 @@ public sealed class QuestionBank
         return new PoolSnapshot(all, poolAnswers);
     }
 
+    /// <summary>Sorunun oyunculara gösterildiğini kaydeder; sonraki panolarda sona bırakılır.</summary>
+    public void MarkAsked(string answer, DateTime askedAt)
+    {
+        _lastAsked.AddOrUpdate(answer, askedAt, (_, previous) => askedAt > previous ? askedAt : previous);
+    }
+
     /// <summary>
     /// Verilen tur için, cevabında kutunun harfi bulunan 24 farklı soru üretir.
     /// </summary>
     public IReadOnlyList<(string Letter, QuestionItem Question)> GetBoardQuestions(int round)
     {
-        var minLen = round <= 1 ? 4 : 9;
-        var maxLen = round <= 1 ? 8 : 15;
+        var minLen = round <= 1 ? 1 : 9;
+        var maxLen = round <= 1 ? 8 : int.MaxValue;
         var fallback = round <= 1 ? FallbackRound1 : FallbackRound2;
         var pool = _pool;
+        // Seçim sürerken başka odalar kayıt ekleyebilir; sıralama sabit bir kopyayla yapılır.
+        var lastAsked = new Dictionary<string, DateTime>(_lastAsked, StringComparer.Ordinal);
         var candidatesByLetter = AllowedBoardLetters.ToDictionary(
             letter => letter,
             letter => pool.AllQuestions
@@ -167,8 +179,9 @@ public sealed class QuestionBank
                     ContainsLetter(q.Answer, letter))
                 .GroupBy(q => q.Answer)
                 .Select(group => group.First())
-                // Önce havuzdaki sorular (kendi içinde rastgele), yedek sorular yalnızca havuz yetmezse kullanılır
+                // Önce havuzdaki sorular (hiç sorulmayanlar, sonra en eski sorulanlar; eşitler rastgele), yedek sorular yalnızca havuz yetmezse kullanılır
                 .OrderBy(q => pool.PoolAnswers.Contains(q.Answer) ? 0 : 1)
+                .ThenBy(q => lastAsked.GetValueOrDefault(q.Answer, DateTime.MinValue))
                 .ThenBy(_ => Random.Shared.Next())
                 .ToList());
 

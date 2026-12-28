@@ -428,7 +428,7 @@ public sealed class RoomRegistry
 
     // ─── Yardımcı Metodlar ───────────────────────────────────────────────────
 
-    private static void StartQuestion(GameState game, BoardSlotState slot, DateTime startedAt)
+    private void StartQuestion(GameState game, BoardSlotState slot, DateTime startedAt)
     {
         game.CurrentSlotIndex = slot.SlotId;
         game.Phase = GamePhase.TurnActive;
@@ -436,6 +436,9 @@ public sealed class RoomRegistry
         game.PhaseDeadline = startedAt.AddSeconds(TurnDurationSeconds);
         game.WhoPressed = null;
         game.LastResult = null;
+
+        game.AskedAnswers.Add(slot.Question.Answer);
+        _questionBank.MarkAsked(slot.Question.Answer, startedAt);
     }
 
     private static bool ExpireQuestionIfNeeded(GameState game, DateTime now)
@@ -780,7 +783,8 @@ public sealed class RoomRegistry
                             slot.IsResolved,
                             slot.Question.Definition,
                             slot.Question.Answer,
-                            slot.Question.RevealedMask.ToArray())).ToList()));
+                            slot.Question.RevealedMask.ToArray())).ToList(),
+                        game.AskedAnswers.ToList()));
 
             return (JsonSerializer.Serialize(persisted, PersistJsonOptions), game is not null);
         }
@@ -830,6 +834,14 @@ public sealed class RoomRegistry
                 WhoPressed = g.WhoPressed,
                 LastResult = g.LastResult
             };
+
+            // Yeniden başlatmada son sorulanlar unutulmasın (eski kayıtlarda bu liste yoktur)
+            foreach (var answer in g.AskedAnswers ?? [])
+            {
+                room.Game.AskedAnswers.Add(answer);
+                _questionBank.MarkAsked(answer, savedAt);
+            }
+
             room.SuspendedAt = savedAt;
         }
 
@@ -897,7 +909,8 @@ public sealed class RoomRegistry
         Dictionary<Guid, int> Scores,
         List<Guid> PlayerOrder,
         QuestionResultDto? LastResult,
-        List<PersistedSlot> Slots);
+        List<PersistedSlot> Slots,
+        List<string>? AskedAnswers = null);
 
     private sealed record PersistedSlot(
         int SlotId,
@@ -935,6 +948,7 @@ public sealed class RoomRegistry
         public Dictionary<Guid, int> Scores { get; }
         public List<Guid> PlayerOrder { get; }
         public QuestionResultDto? LastResult { get; set; }
+        public List<string> AskedAnswers { get; } = [];
 
         public Guid TurnPlayerId => PlayerOrder[TurnPlayerIndex % PlayerOrder.Count];
 

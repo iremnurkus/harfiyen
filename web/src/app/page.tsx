@@ -288,6 +288,21 @@ async function requestJson(path: string, init?: RequestInit): Promise<unknown> {
 
 // ─── Ana bileşen ──────────────────────────────────────────────────────────────
 
+/** Harf kutuları satıra sığmayan cevaplarda, hangi boşluklarda alt satıra geçileceğini bulur (kelimeler bölünmez). */
+function findLineBreaks(letters: string[], maxPerLine: number): Set<number> {
+  const breaks = new Set<number>();
+  let lineStart = 0;
+  let lastSpace = -1;
+  letters.forEach((letter, i) => {
+    if (letter === " ") lastSpace = i;
+    else if (i - lineStart >= maxPerLine && lastSpace >= lineStart) {
+      breaks.add(lastSpace);
+      lineStart = lastSpace + 1;
+    }
+  });
+  return breaks;
+}
+
 export default function Home() {
   const [playerName, setPlayerName] = useState("");
   const [roomCode, setRoomCode] = useState("");
@@ -759,6 +774,10 @@ export default function Home() {
   );
 
   const isMyTurn = game?.activePlayerId === membership?.playerId;
+  const letters = game?.question?.letters ?? [];
+  const isLongAnswer = letters.length > 16;
+  const wideBreaks = isLongAnswer ? findLineBreaks(letters, 20) : new Set<number>();
+  const narrowBreaks = isLongAnswer ? findLineBreaks(letters, 11) : new Set<number>();
   const selectedQuestionPoints =
     game?.phase === "QuestionResult"
       ? game.lastResult?.earnedPoints ?? 0
@@ -913,15 +932,15 @@ export default function Home() {
               {/* Harfler */}
               <div className="question-content-row">
                 <div
-                  className={`letter-row ${(game.question?.letters.length ?? 0) > 10 ? "is-many" : ""}`}
+                  className={`letter-row ${isLongAnswer ? "is-long" : letters.length > 10 ? "is-many" : ""}`}
                   aria-label="Cevap harfleri"
                 >
-                  {game.question?.letters.map((letter, i) => {
+                  {letters.map((letter, i) => {
                     const isSpace = letter === " ";
                     return (
                       <span
                         key={i}
-                        className={`letter-box ${isSpace ? "is-space" : letter ? "is-open" : ""}`}
+                        className={`letter-box ${isSpace ? "is-space" : letter ? "is-open" : ""} ${wideBreaks.has(i) ? "is-break-wide" : ""} ${narrowBreaks.has(i) ? "is-break-narrow" : ""}`}
                       >
                         {isSpace ? "" : letter || "_"}
                       </span>
