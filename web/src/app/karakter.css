@@ -1,19 +1,27 @@
-/* Karakter seçimi: tek büyük karakter, altında değiştirme düğmeleri */
+/* Karakter seçimi: karakterin renginde şerit, sağında aksesuar kutusu */
 .karakter { display: block; width: 100%; height: 100%; }
+/* Kendi zemini olmayan karakter: tablanın üstünden taşar, altı düz kesilir */
+.karakter-onizleme .karakter, .sutun-karakter .karakter { overflow: visible; clip-path: inset(-20% -20% 0); }
+.karakter-onizleme .karakter > rect, .sutun-karakter .karakter > rect { fill: transparent; }
+
 .karakter-sec {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-radius: var(--radius-card);
-  background: var(--surface);
-  box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 18.75rem minmax(0, 1fr);
+  height: 17.25rem;
+  align-items: end;
+  gap: var(--space-4);
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-card) var(--radius-card) 0 0;
+  transition: background-color 0.2s ease-out;
 }
-.karakter-sec h3 { align-self: flex-start; font-size: 1.5rem; }
-.karakter-onizleme { flex: none; width: 10rem; aspect-ratio: 1; overflow: hidden; border-radius: 28px; box-shadow: 0 6px 0 var(--line); }
-.karakter-sec .secondary-button { width: 100%; }
+.karakter-onizleme { width: 19.375rem; aspect-ratio: 1; margin: -2.125rem 0 0 -0.3125rem; }
+.karakter-kutu { display: grid; gap: var(--space-1); margin-bottom: 1.75rem; padding: 0.625rem 0.75rem 0.875rem; border-radius: 18px; background: var(--surface); }
+.karakter-kutu .secondary-button { width: 100%; min-height: 3rem; }
+@media (max-width: 999px) {
+  .karakter-sec { height: auto; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 0; padding: 1.375rem 0 0; }
+  .karakter-onizleme { width: 14rem; margin: 1rem 0 0; }
+  .karakter-kutu { width: 100%; margin: 0; padding: var(--space-3) 1.25rem 0; border-radius: 0; }
+}
 /* Aksesuar şeridi: tek satır, yana kayar; iki yanda oklar */
 .aksesuar-seridi { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-1); }
 .aksesuarlar { display: flex; gap: var(--space-2); padding: 0.25rem 0.25rem 0.5rem; overflow-x: auto; scrollbar-width: none; cursor: grab; user-select: none; }
@@ -39,5 +47,5 @@
 .serit-ok:hover { color: var(--accent); }
 .gizli-metin { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-/* Oda ve oyun kartlarında baş harfin yerine geçer */
-.player-avatar:has(.karakter), .score-avatar:has(.karakter) { overflow: hidden; border: 0; }
+/* Oyun kartlarında baş harfin yerine geçer */
+.score-avatar:has(.karakter) { overflow: hidden; border: 0; }

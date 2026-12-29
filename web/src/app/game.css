@@ -10,7 +10,6 @@
 /* Küçük büyük-harf etiketleri: tüm ekranlarda aynı */
 .game-meta,
 .field-label,
-.roster-heading,
 .eyebrow,
 .panel-kicker {
   color: var(--foreground);
@@ -21,8 +20,7 @@
 }
 
 /* Ekran başlık şeridi: solda etiket, sağda bağlantı durumu */
-.game-topbar,
-.room-panel:has(.room-code-card) .panel-heading {
+.game-topbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -141,8 +139,6 @@
 }
 
 /* Giriş alanları */
-.room-form input,
-.join-form input,
 .answer-input {
   width: 100%;
   min-width: 0;
@@ -156,24 +152,12 @@
   font-size: 1.0625rem;
 }
 
-.room-form input::placeholder,
-.join-form input::placeholder,
 .answer-input::placeholder {
   color: var(--secondary);
   opacity: 1;
 }
 
-.room-form label,
-.join-form label {
-  color: var(--foreground);
-  font-size: 0.9375rem;
-  font-weight: 700;
-}
-
 /* Kart: beyaz, yuvarlak, alttan gölge */
-.room-form,
-.join-form,
-.player-slot,
 .final-scores {
   border-radius: var(--radius-card);
   background: var(--surface);
@@ -196,23 +180,6 @@ dialog::backdrop {
 
 /* ── 2. Giriş ekranı ───────────────────────────────────────── */
 
-.room-panel:has(.room-form) {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  column-gap: var(--space-4);
-  row-gap: var(--space-5);
-  align-items: stretch;
-}
-
-.room-panel:has(.room-form) .panel-heading {
-  grid-column: 1 / -1;
-}
-
-.room-panel:has(.room-form) .panel-heading h2 {
-  max-width: 14ch;
-  font-size: clamp(2.5rem, 6vw, 4.25rem);
-}
-
 .panel-lead {
   max-width: 40ch;
   margin-top: var(--space-3);
@@ -221,202 +188,9 @@ dialog::backdrop {
   line-height: 1.5;
 }
 
-.room-form,
-.join-form {
-  display: grid;
-  align-content: start;
-  gap: var(--space-2) var(--space-2);
-  padding: var(--space-4);
-}
-
-.room-form {
-  grid-template-columns: minmax(0, 1fr) auto;
-}
-
-.room-form label {
-  grid-column: 1 / -1;
-}
-
-.join-form {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
-  grid-auto-flow: column;
-  grid-template-rows: auto auto;
-}
-
-.join-controls {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: var(--space-2);
-}
-
-.join-controls input {
-  letter-spacing: 0.08em;
-}
-
-.form-divider {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  color: var(--secondary);
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.form-divider::before,
-.form-divider::after {
-  width: 2px;
-  flex: 1;
-  background: var(--line);
-  content: "";
-}
-
 /* ── 3. Bekleme odası ──────────────────────────────────────── */
 
-.room-panel:has(.room-code-card) {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-4) var(--space-3);
-}
-
-.room-panel:has(.room-code-card) > * {
-  grid-column: 1 / -1;
-}
-
-/* Başlık şeridi: "Oda" etiketi + bağlantı */
-.room-panel:has(.room-code-card) .panel-heading h2 {
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.room-code-card {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-3);
-}
-
-.room-code-card > div {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-}
-
-.room-code {
-  font-size: clamp(2.75rem, 8vw, 5rem);
-  font-weight: 800;
-  letter-spacing: 0.08em;
-  line-height: 1;
-}
-
-.roster-heading {
-  display: flex;
-  justify-content: space-between;
-  margin-top: var(--space-3);
-}
-
-.player-list {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.player-slot {
-  display: flex;
-  min-height: 12rem;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: var(--space-2);
-  padding: var(--space-4) var(--space-3);
-  text-align: center;
-}
-
-.player-avatar {
-  display: grid;
-  width: 4rem;
-  aspect-ratio: 1;
-  place-items: center;
-  border: 2px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--cell);
-  color: var(--secondary);
-  font-size: 1.75rem;
-  font-weight: 800;
-}
-
-.player-avatar.is-host {
-  border-color: var(--accent-deep);
-  background: var(--accent);
-  color: var(--foreground);
-}
-
-.player-name {
-  display: flex;
-  flex-direction: column;
-  color: var(--foreground);
-  font-size: 1.125rem;
-  font-weight: 800;
-}
-
-.player-name small {
-  color: var(--secondary);
-  font-size: 0.875rem;
-  font-weight: 500;
-}
-
-/* Boş koltuk: soluk */
-.player-slot:not(:has(.player-status)) {
-  background: transparent;
-  box-shadow: none;
-  border: 2px dashed var(--line);
-}
-
-.player-slot:not(:has(.player-status)) .player-name {
-  color: var(--secondary);
-  font-size: 1rem;
-  font-weight: 600;
-}
-
-.player-status {
-  color: var(--secondary);
-  font-size: 0.9375rem;
-  font-weight: 600;
-}
-
-.player-status.is-ready {
-  color: var(--mint-deep);
-  font-weight: 800;
-}
-
-/* Eylemler: düğmeler yan yana, altında ipucu ve çıkış */
-.room-panel:has(.room-code-card) .ready-button,
-.room-panel:has(.room-code-card) .start-button {
-  grid-column: 1 / 3;
-  width: 100%;
-}
-
-.room-panel:has(.room-code-card) .secondary-button {
-  grid-column: 3 / 5;
-  width: 100% !important;
-  margin-top: 0 !important;
-  font-size: 0.9375rem !important;
-}
-
-.room-panel:has(.room-code-card) .start-button {
-  grid-column: 3 / 5;
-}
-
-.room-panel:has(.room-code-card) .secondary-button + .start-button {
-  grid-column: 1 / -1;
-}
-
+/* Sütunlar ve kart bekleme-odasi.css içinde */
 .ready-button.is-ready {
   background: var(--foreground);
   color: var(--background);
@@ -432,11 +206,6 @@ dialog::backdrop {
   align-self: center;
   color: var(--secondary);
   font-size: 1rem;
-}
-
-.leave-button {
-  grid-column: 4 !important;
-  justify-self: end;
 }
 
 /* ── 4. Oyun iskeleti: solda sahne, sağda puanlar ──────────── */
@@ -816,58 +585,8 @@ dialog::backdrop {
     padding-block: 4.5rem var(--space-5);
   }
 
-  .room-panel:has(.room-form) {
-    grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--space-3);
-  }
-
-  .room-panel:has(.room-form) .panel-heading {
-    margin-bottom: var(--space-2);
-  }
-
-  .room-form {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .join-form {
-    grid-template-columns: minmax(0, 1fr);
-    grid-auto-flow: row;
-    grid-template-rows: none;
-  }
-
-  .form-divider {
-    flex-direction: row;
-  }
-
-  .form-divider::before,
-  .form-divider::after {
-    width: auto;
-    height: 2px;
-  }
-
-  .room-panel:has(.room-code-card) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .room-panel:has(.room-code-card) > *,
-  .room-panel:has(.room-code-card) .ready-button,
-  .room-panel:has(.room-code-card) .start-button,
-  .room-panel:has(.room-code-card) .secondary-button,
-  .room-hint,
-  .leave-button {
+  .room-hint {
     grid-column: 1 / -1 !important;
-  }
-
-  .leave-button {
-    justify-self: start;
-  }
-
-  .player-list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .player-slot {
-    min-height: 9rem;
   }
 
   .score-bar {
@@ -920,14 +639,7 @@ dialog::backdrop {
 }
 
 /* ── 10. Yerleşim E · Kart destesi ─────────────────────────
-   Formlar ve koltuklar dağıtılmış kartlar gibi hafif eğik;
-   soru, destenin en üstteki kartı. ───────────────────────── */
-.room-panel:has(.room-form) .room-form { transform: rotate(-1.5deg); }
-.room-panel:has(.room-form) .join-form { transform: rotate(1.5deg); }
-.room-form, .join-form { box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8; }
-.player-slot { border-radius: 20px; aspect-ratio: 3 / 4; min-height: 0; }
-.player-slot:nth-child(odd) { transform: rotate(-2deg); } .player-slot:nth-child(even) { transform: rotate(2deg); }
-.player-slot:not(:has(.player-status)) { background: repeating-linear-gradient(45deg, var(--cell) 0 10px, #fbe7c6 10px 20px); border: 2px solid var(--line); }
+   Soru, destenin en üstteki kartı. ───────────────────────── */
 /* Oyun: puanlar üstte çip, soru destenin en üstteki kartı */
 .game-screen { grid-template-columns: minmax(0,1fr) !important; }
 .game-screen > * { grid-column: 1 !important; }
@@ -941,16 +653,13 @@ dialog::backdrop {
 .letter-row { justify-content: center; }
 .answer-form { width: 100%; margin-inline: auto; }
 .final-scores { box-shadow: none; background: var(--cell); text-align: left; }
-@media (max-width: 760px) { .question-card, .round-end-card, .board-card { padding: var(--space-5) var(--space-3) var(--space-4); transform: none; box-shadow: 0 6px 0 var(--line), 8px 10px 0 -2px #ffd9b8; } .score-entry { padding-inline: var(--space-3); } .letter-row { gap: 6px; } .letter-box { width: 2.25rem; font-size: 1.25rem; } .room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form { transform: none; } .player-slot { aspect-ratio: auto; min-height: 9rem; } .game-screen > .score-bar { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } }
+@media (max-width: 760px) { .question-card, .round-end-card, .board-card { padding: var(--space-5) var(--space-3) var(--space-4); transform: none; box-shadow: 0 6px 0 var(--line), 8px 10px 0 -2px #ffd9b8; } .score-entry { padding-inline: var(--space-3); } .letter-row { gap: 6px; } .letter-box { width: 2.25rem; font-size: 1.25rem; } .game-screen > .score-bar { grid-template-columns: repeat(2, minmax(0,1fr)) !important; } }
 .board-card .board-grid { width: 100%; }
-.player-slot { aspect-ratio: 5 / 6; }
-@media (max-width: 760px) { .player-slot { aspect-ratio: auto; } }
 
 /* ── 11. Son ayarlar ─────────────────────────────────────────
-   Boş koltuk sade, "Bağlı" sol altta, oyuncular sağda. ───── */
-.player-slot:not(:has(.player-status)) { background: transparent; border: 2px dashed var(--line); box-shadow: none; transform: none; }
+   "Bağlı" sol altta, oyuncular sağda. ───────────────────── */
 .connection-pill { position: fixed; left: var(--space-3); bottom: calc(env(safe-area-inset-bottom) + var(--space-3)); z-index: 10; background: var(--surface); }
-.game-topbar, .room-panel:has(.room-code-card) .panel-heading { padding-bottom: 0; border-bottom: 0; }
+.game-topbar { padding-bottom: 0; border-bottom: 0; }
 
 @media (min-width: 1000px) {
   /* Oyun: kart solda, puanlar sağda dikey */
@@ -959,21 +668,8 @@ dialog::backdrop {
   .game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { grid-column: 1 !important; grid-row: 2 !important; margin-top: 0; }
   .game-screen > .score-bar { grid-column: 2 !important; grid-row: 2 !important; grid-template-columns: 1fr !important; align-self: start; gap: var(--space-3) !important; }
 
-  /* Bekleme: kod ve düğmeler solda, oyuncu kartları sağda 2×2 */
-  .room-panel:has(.room-code-card) { grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); column-gap: var(--space-6); align-items: start; }
-  .room-panel:has(.room-code-card) > * { grid-column: 1 !important; }
-  .room-panel:has(.room-code-card) .panel-heading { grid-row: 1; }
-  .room-code-card { grid-row: 2; flex-direction: column; align-items: flex-start; }
-  .room-panel:has(.room-code-card) .ready-button { grid-row: 3; }
-  .room-panel:has(.room-code-card) .secondary-button { grid-row: 4; }
-  .room-panel:has(.room-code-card) .start-button { grid-row: 5; }
   .room-hint { grid-row: 6; }
-  .leave-button { grid-row: 7; justify-self: start; }
-  .room-panel:has(.room-code-card) .roster-heading { grid-column: 2 !important; grid-row: 1; margin-top: 0; }
-  .room-panel:has(.room-code-card) .player-list { grid-column: 2 !important; grid-row: 2 / 9; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .player-slot { aspect-ratio: 4 / 3; min-height: 0; }
 }
-.room-panel:has(.room-code-card) .panel-heading h2 { display: none; }
 @media (min-width: 1000px) {
   .game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { max-width: none; margin: 0 var(--space-4) var(--space-5) 0; }
 }
@@ -983,9 +679,8 @@ dialog::backdrop {
 }
 
 /* ── 12. Hizalama ───────────────────────────────────────────
-   Üstte tek etiket satırı (solda tur/soru veya oda kodu, sağda
+   Üstte tek etiket satırı (solda tur/soru, sağda
    oyuncular); altında solda kart, sağda oyuncular. ───────── */
-.room-panel:has(.room-code-card) .panel-heading { display: contents; }
 .game-topbar { display: contents; }
 .question-card::before { content: none; }
 .question-card, .round-end-card, .board-card { transform: none; margin: 0 var(--space-4) var(--space-4) 0; max-width: none; }
@@ -996,23 +691,12 @@ dialog::backdrop {
   .game-screen > .board-card, .game-screen > .question-card, .game-screen > .round-end-card { grid-column: 1 !important; grid-row: 2 !important; }
   .game-screen > .score-bar { grid-column: 2 !important; grid-row: 1 / span 2 !important; gap: var(--space-3) !important; margin: 0; }
   .game-screen > .score-bar::before { color: var(--foreground); content: "Oyuncular"; font-size: 0.8125rem; font-weight: 700; letter-spacing: 0.1em; line-height: 1.25rem; text-transform: uppercase; }
-
-  .room-panel:has(.room-code-card) { column-gap: var(--space-6); row-gap: var(--space-3); }
-  .room-code-card { grid-row: 1 / span 2 !important; }
-  .room-panel:has(.room-code-card) .ready-button { grid-row: 3 !important; margin-top: var(--space-3); }
-  .room-panel:has(.room-code-card) .secondary-button { grid-row: 4 !important; }
-  .room-panel:has(.room-code-card) .start-button { grid-row: 5 !important; }
   .room-hint { grid-row: 6 !important; }
-  .leave-button { grid-row: 7 !important; }
-  .room-panel:has(.room-code-card) .roster-heading { grid-row: 1 !important; margin: 0; line-height: 1.25rem; }
-  .room-panel:has(.room-code-card) .player-list { grid-row: 2 / span 7 !important; }
-  .room-code-card .field-label { line-height: 1.25rem; }
 }
 
 /* Dikeyde: ekranın ortasının biraz üstünde dursun; eğiklik yok, her şey düz */
 .hero, .game-screen { flex: 1 0 auto; justify-content: center; align-content: center; padding-block: 4.5rem 7rem; }
-.room-form, .join-form, .player-slot, .score-entry { transform: none !important; }
-.room-panel:has(.room-form) .room-form, .room-panel:has(.room-form) .join-form { transform: none; }
+.score-entry { transform: none !important; }
 @media (max-width: 999px) { .hero, .game-screen { justify-content: flex-start; align-content: start; padding-block: 4.5rem var(--space-5); } }
 
 /* Oyuncular soru kartının altında, dört sütun; kart ve içindeki yazı düz */
@@ -1333,9 +1017,6 @@ body { position: relative; }
 /* 25. Karşılama: sağda karışan büyük logo */
 .lk-yazi { display: none; }
 .logo-karisik { --boy: clamp(4.75rem, 6.4vw, 6.75rem); right: clamp(0rem, 2vw, 2rem); }
-
-/* 26. Karşılama: tek isim alanı; katılma kartında sadece oda kodu */
-.join-form { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-auto-flow: row; }
 
 /* 27. Uzun cevaplar (16 kutudan fazla): kutular küçülür, kelimeler bölünmeden alt satıra geçer */
 .question-card .letter-row.is-long { flex-wrap: wrap; gap: 3px 5px; }

@@ -5,16 +5,15 @@ import {
   HubConnectionBuilder,
   HubConnectionState,
 } from "@microsoft/signalr";
-import { type CSSProperties, type FormEvent, useEffect, useRef, useState } from "react";
+import { type FormEvent, useEffect, useRef, useState } from "react";
 import Antrenman from "./Antrenman";
-import { findLineBreaks } from "./harfler";
-import GeriDugmesi from "./GeriDugmesi";
+import BeklemeOdasi from "./BeklemeOdasi";
+import DortGiris from "./DortGiris";
 import HataBildir from "./HataBildir";
 import Karakter, { HAYVANLAR, karakterOku, karakterYaz, type KarakterSecimi } from "./Karakter";
-import KarakterSec from "./KarakterSec";
-import ModSecimi, { Taslar } from "./ModSecimi";
-import NasilOynanir from "./NasilOynanir";
+import ModSecimi from "./ModSecimi";
 import OdadanAyril, { OdaKapandi } from "./OdadanAyril";
+import { SecimTablasi, SoruTablasi } from "./OyunTablasi";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5079";
 const MEMBERSHIP_STORAGE_KEY = "harfiyen.room-membership";
@@ -401,11 +400,11 @@ export default function Home() {
     // "+ 0" harflerden önce açılır ki uçuş başlarken yeri belli olsun
     if (!azHareket) sonra(550, () => asamaGec("rozet", 0, 0));
     sonra(900, () => {
-      const hedef = Array.from(document.querySelectorAll<HTMLElement>(".score-entry")).find(
+      const hedef = Array.from(document.querySelectorAll<HTMLElement>(".oyuncu-karti")).find(
         (el) => el.dataset.oyuncu === kazananId,
       );
       const kutular = Array.from(
-        document.querySelectorAll<HTMLElement>(".question-card .letter-box:not(.is-space)"),
+        document.querySelectorAll<HTMLElement>(".soru-tablasi .letter-box"),
       );
       if (!hedef || kutular.length === 0 || azHareket) {
         puaniTopla();
@@ -929,9 +928,6 @@ export default function Home() {
 
   const isMyTurn = game?.activePlayerId === membership?.playerId;
   const letters = game?.question?.letters ?? [];
-  const isLongAnswer = letters.length > 16;
-  const wideBreaks = isLongAnswer ? findLineBreaks(letters, 20) : new Set<number>();
-  const narrowBreaks = isLongAnswer ? findLineBreaks(letters, 11) : new Set<number>();
   const selectedQuestionPoints =
     game?.phase === "QuestionResult"
       ? game.lastResult?.earnedPoints ?? 0
@@ -942,6 +938,11 @@ export default function Home() {
               Math.max(0, game.question.openCount - 1) * 10,
           )
         : 0;
+  // Tablanın renkli yarısında duran oyuncu
+  const tablaOyuncusu = (id: string | null | undefined) => {
+    const oyuncu = room?.players.find((p) => p.id === id);
+    return oyuncu && { ad: oyuncu.name, karakter: oyuncu.character };
+  };
   // Biri cevap verirken sayaç onun süresini gösterir (sunucudaki sürelerle aynı olmalı)
   const isAnswerTime = game?.phase === "TurnActive" || game?.phase === "Answering";
   const timerTotal = isAnswerTime ? 10 : 60;
@@ -968,7 +969,7 @@ export default function Home() {
 
       {/* ─── OYUN EKRANI ──────────────────────────────────────────────────── */}
       {game && game.phase !== "Lobby" ? (
-        <section className="game-screen">
+        <section className="game-screen is-oda">
           {/* Üst bar: tur / soru / bağlantı */}
           <div className="game-topbar">
             <span className="game-meta">
@@ -990,7 +991,7 @@ export default function Home() {
           </div>
 
           {/* Puan tablosu */}
-          <div className="score-bar">
+          <div className="oyuncu-kartlari">
             {kartSirasi.map((s) => {
               const kazandi = s.playerId === kazananId;
               const oyuncu = room?.players.find((p) => p.id === s.playerId);
@@ -1004,11 +1005,11 @@ export default function Home() {
               return (
                 <div
                   key={s.playerId}
-                  className={`score-entry ${s.playerId === membership?.playerId ? "is-me" : ""} ${sirada || puanAliyor ? "is-active" : ""} ${cevapliyor ? "is-cevapliyor" : ""} ${puanAliyor ? "is-kazandi" : ""}`}
+                  className={`oyuncu-karti ${sirada || puanAliyor ? "is-active" : ""} ${cevapliyor ? "is-cevapliyor" : ""}`}
                   aria-current={sirada ? "true" : undefined}
                   data-oyuncu={s.playerId}
                 >
-                  <span className="score-avatar" aria-hidden="true">
+                  <span className={`oyuncu-yuzu ${hayvan ? "" : "is-harf"}`} aria-hidden="true">
                     {hayvan ? (
                       <Karakter secim={hayvan} />
                     ) : (
@@ -1097,79 +1098,26 @@ export default function Home() {
               </button>
             </div>
           ) : game.phase === "SelectingQuestion" ? (
-            <div className="board-card">
-              <div className="board-grid">
-                {game.board.map((slot) => {
-                  const canSelect = (isAdmin || isMyTurn) && !slot.isResolved;
-                  return (
-                    <button
-                      key={slot.slotId}
-                      className={`board-slot ${slot.isResolved ? "is-resolved" : ""} ${canSelect ? "can-select" : ""}`}
-                      type="button"
-                      disabled={!canSelect}
-                      aria-label={`${slot.letter} harfi, ${slot.points} puan${slot.isResolved ? ", çözüldü" : ""}`}
-                      onClick={() => handleSelectQuestion(slot.slotId)}
-                    >
-                      <span className="slot-letter">{slot.letter}</span>
-                      <span className="slot-points">{slot.points} P</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            <SecimTablasi
+              oyuncu={tablaOyuncusu(game.activePlayerId)}
+              siraBende={isMyTurn}
+              secebilir={isAdmin || isMyTurn}
+              kutular={game.board}
+              onSec={handleSelectQuestion}
+            />
           ) : (
-            <div
-              className={`question-card ${game.phase === "QuestionResult" && game.lastResult?.isCorrect ? "is-correct" : ""}`}
-              data-soru={game.questionIndex + 1}
+            <SoruTablasi
+              key={game.questionIndex}
+              tanim={game.question?.definition ?? "Yükleniyor…"}
+              harfler={letters}
+              oncekiHarfler={game.oncekiHarfler}
+              dogru={game.phase === "QuestionResult" && Boolean(game.lastResult?.isCorrect)}
+              cevaplayan={tablaOyuncusu(kazananId ?? (isAnswerTime ? game.activePlayerId : null))}
+              puan={selectedQuestionPoints}
+              kalanSure={game.secondsLeft}
+              toplamSure={timerTotal}
+              cevapSuresi={isAnswerTime}
             >
-              {/* Tanım */}
-              <div className="question-definition">
-                <p
-                  className={`definition-text ${(game.question?.definition.length ?? 0) > 90 ? "is-long" : (game.question?.definition.length ?? 0) > 55 ? "is-medium" : ""}`}
-                >
-                  {game.question?.definition ?? "Yükleniyor…"}
-                </p>
-              </div>
-
-              {/* Harfler */}
-              <div className="question-content-row">
-                <div
-                  className={`letter-row ${isLongAnswer ? "is-long" : letters.length > 10 ? "is-many" : ""}`}
-                  aria-label="Cevap harfleri"
-                >
-                  {letters.map((letter, i) => {
-                    const isSpace = letter === " ";
-                    return (
-                      <span
-                        key={i}
-                        className={`letter-box ${isSpace ? "is-space" : letter ? "is-open" : ""} ${game.oncekiHarfler?.[i] === "" ? "was-closed" : ""} ${wideBreaks.has(i) ? "is-break-wide" : ""} ${narrowBreaks.has(i) ? "is-break-narrow" : ""}`}
-                      >
-                        {isSpace ? "" : letter || "_"}
-                      </span>
-                    );
-                  })}
-                </div>
-                <div className="question-side-info">
-                  <div
-                    className={`metric-box timer-box ${game.secondsLeft <= (isAnswerTime ? 5 : 10) ? "is-low" : ""}`}
-                    style={{ "--kalan": Math.min(1, game.secondsLeft / timerTotal) } as CSSProperties}
-                    role="timer"
-                    aria-label={`${isAnswerTime ? "Cevap" : "Kelime"} için kalan süre: ${game.secondsLeft} saniye`}
-                  >
-                    {game.secondsLeft}
-                  </div>
-                  <div
-                    className="metric-box points-box"
-                    aria-label={`${selectedQuestionPoints} puan`}
-                  >
-                    {selectedQuestionPoints}
-                    <small>puan</small>
-                  </div>
-                </div>
-              </div>
-
-              {/* Buton: cevap formu veya butona bas (yeri hep ayrılı, kart boyu sabit) */}
-              <div className="answer-area">
               {canAnswer ? (
                 <form
                   className="answer-form"
@@ -1204,8 +1152,7 @@ export default function Home() {
                   Butona bas
                 </button>
               ) : null}
-              </div>
-            </div>
+            </SoruTablasi>
           )}
 
           {errorMessage && (
@@ -1227,126 +1174,61 @@ export default function Home() {
           <section className="room-panel" aria-labelledby="room-panel-title">
             {membership && room ? (
               <>
-                <div className="panel-heading">
-                  <div>
-                    <h2 id="room-panel-title">Oda</h2>
-                  </div>
-                  <span
-                    className={`connection-pill ${connectionState === "Bağlı" ? "is-connected" : ""}`}
-                  >
-                    <span />
-                    {connectionState}
-                  </span>
-                </div>
-
-                <div className="room-code-card">
-                  <div>
-                    <span className="field-label">Oda kodu</span>
-                    <strong className="room-code">{room.code}</strong>
-                  </div>
-                  <button
-                    className="copy-button"
-                    type="button"
-                    onClick={handleCopyCode}
-                  >
-                    Kodu kopyala
-                  </button>
-                </div>
-
-                <div className="roster-heading">
-                  <span>Oyuncular</span>
-                  <span>
-                    {room.players.length}/{room.capacity}
-                  </span>
-                </div>
-                <ol className="player-list">
-                  {Array.from({ length: room.capacity }, (_, index) => {
-                    const player = room.players.find(
-                      (candidate) => candidate.seat === index + 1,
-                    );
-                    const hayvan = karakterOku(player?.character);
-                    return (
-                      <li className="player-slot" key={index}>
-                        <span
-                          className={`player-avatar ${player?.isHost ? "is-host" : ""}`}
-                        >
-                          {hayvan ? (
-                            <Karakter secim={hayvan} />
-                          ) : player ? (
-                            player.name.slice(0, 1).toLocaleUpperCase("tr-TR")
-                          ) : (
-                            "—"
-                          )}
-                        </span>
-                        <span className="player-name">
-                          {player?.name ?? "Oyuncu bekleniyor"}
-                          {player?.isHost && <small>Oda sahibi</small>}
-                        </span>
-                        {player && (
-                          <span
-                            className={`player-status ${player.isReady ? "is-ready" : ""}`}
-                          >
-                            {player.isReady
-                              ? "Hazır"
-                              : player.isConnected
-                                ? "Bekliyor"
-                                : "Çevrim dışı"}
-                          </span>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-
-                <button
-                  className={`primary-button ready-button ${currentPlayer?.isReady ? "is-ready" : ""}`}
-                  type="button"
-                  aria-pressed={currentPlayer?.isReady ?? false}
-                  onClick={handleReady}
-                  disabled={connectionState !== "Bağlı"}
+                <span
+                  className={`connection-pill ${connectionState === "Bağlı" ? "is-connected" : ""}`}
                 >
-                  {currentPlayer?.isReady ? "Hazır durumunu geri al" : "Hazırım"}
-                </button>
+                  <span />
+                  {connectionState}
+                </span>
 
-                {isHost && room.players.length < room.capacity && (
+                <BeklemeOdasi
+                  kod={room.code}
+                  kapasite={room.capacity}
+                  oyuncular={room.players}
+                  onKopyala={handleCopyCode}
+                >
                   <button
-                    className="secondary-button"
+                    className={`primary-button ready-button ${currentPlayer?.isReady ? "is-ready" : ""}`}
                     type="button"
-                    onClick={handleAddBots}
+                    aria-pressed={currentPlayer?.isReady ?? false}
+                    onClick={handleReady}
                     disabled={connectionState !== "Bağlı"}
-                    style={{
-                      marginTop: "8px",
-                      width: "100%",
-                      justifyContent: "center",
-                      display: "flex",
-                      alignItems: "center",
-                      gap: "6px",
-                      fontSize: "12px",
-                    }}
                   >
-                    Test için bot ekle ({room.capacity - room.players.length} oyuncu)
+                    {currentPlayer?.isReady ? "Hazır durumunu geri al" : "Hazırım"}
                   </button>
-                )}
 
-                {isHost && everyoneReady && (
-                  <button
-                    className="primary-button start-button"
-                    type="button"
-                    onClick={handleStartGame}
-                    disabled={connectionState !== "Bağlı" || isSubmitting}
-                  >
-                    {isSubmitting ? "Oyun başlatılıyor..." : "Oyunu başlat"} <span aria-hidden="true">→</span>
-                  </button>
-                )}
+                  {isHost && room.players.length < room.capacity && (
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      onClick={handleAddBots}
+                      disabled={connectionState !== "Bağlı"}
+                    >
+                      Test için bot ekle ({room.capacity - room.players.length} oyuncu)
+                    </button>
+                  )}
 
-                <p className="room-hint" aria-live="polite">
-                  {everyoneReady
-                    ? isHost
-                      ? "Herkes hazır! Oyunu başlatabilirsin."
-                      : "Herkes hazır! Oda sahibi oyunu başlatacak."
-                    : "Dört oyuncu katılıp hazır olduğunda oda başlayabilecek."}
-                </p>
-                <div className="leave-button">{ayrilDugmesi}</div>
+                  {isHost && everyoneReady && (
+                    <button
+                      className="primary-button"
+                      type="button"
+                      onClick={handleStartGame}
+                      disabled={connectionState !== "Bağlı" || isSubmitting}
+                    >
+                      {isSubmitting ? "Oyun başlatılıyor..." : "Oyunu başlat"}{" "}
+                      <span aria-hidden="true">→</span>
+                    </button>
+                  )}
+
+                  <p className="bekleme-ipucu" aria-live="polite">
+                    {everyoneReady
+                      ? isHost
+                        ? "Herkes hazır! Oyunu başlatabilirsin."
+                        : "Herkes hazır! Oda sahibi oyunu başlatacak."
+                      : "Dört oyuncu katılıp hazır olduğunda oda başlayabilecek."}
+                  </p>
+                  {ayrilDugmesi}
+                </BeklemeOdasi>
               </>
             ) : ekran !== "oyun" ? (
               <ModSecimi
@@ -1369,77 +1251,21 @@ export default function Home() {
                 }}
               />
             ) : (
-              <>
-                <div className="panel-heading">
-                  <div>
-                    <GeriDugmesi onGeri={moduSec} />
-                    <h2 id="room-panel-title" className="mod-adi" aria-label="Dört">
-                      <Taslar kelime="DÖRT" />
-                    </h2>
-                    <p className="panel-lead">4 kişilik oyun. Oda kur ya da kodla katıl.</p>
-                  </div>
-                </div>
-
-                <form className="room-form" onSubmit={handleCreateRoom}>
-                  <label htmlFor="create-player-name">Oyuncu adın</label>
-                  <input
-                    autoComplete="nickname"
-                    id="create-player-name"
-                    maxLength={20}
-                    onChange={(event) => setPlayerName(event.target.value)}
-                    placeholder="Adını yaz"
-                    required
-                    value={playerName}
-                  />
-                  <button
-                    className="primary-button"
-                    type="submit"
-                    disabled={isSubmitting}
-                  >
-                    {isSubmitting ? "Oda açılıyor..." : "Yeni oda oluştur"}
-                    <span aria-hidden="true">→</span>
-                  </button>
-                </form>
-
-                <div className="form-divider">
-                  <span>Ya da</span>
-                </div>
-
-                <form className="join-form" onSubmit={handleJoinRoom}>
-                  <label htmlFor="join-room-code">Oda kodun varsa katıl</label>
-                  <div className="join-controls">
-                    <input
-                      autoCapitalize="characters"
-                      id="join-room-code"
-                      maxLength={6}
-                      onChange={(event) =>
-                        setRoomCode(event.target.value.toLocaleUpperCase("tr-TR"))
-                      }
-                      placeholder="Örn. 4K8M2P"
-                      required
-                      value={roomCode}
-                    />
-                    <button
-                      className="secondary-button"
-                      type="submit"
-                      disabled={isSubmitting}
-                    >
-                      Katıl
-                    </button>
-                  </div>
-                </form>
-
-                <KarakterSec
-                  secim={karakter}
-                  onSec={(secim) => {
-                    setKarakter(secim);
-                    localStorage.setItem(KARAKTER_STORAGE_KEY, karakterYaz(secim));
-                  }}
-                />
-
-                <NasilOynanir />
-
-              </>
+              <DortGiris
+                karakter={karakter}
+                onKarakter={(secim) => {
+                  setKarakter(secim);
+                  localStorage.setItem(KARAKTER_STORAGE_KEY, karakterYaz(secim));
+                }}
+                oyuncuAdi={playerName}
+                onOyuncuAdi={setPlayerName}
+                odaKodu={roomCode}
+                onOdaKodu={setRoomCode}
+                gonderiliyor={isSubmitting}
+                onOdaKur={handleCreateRoom}
+                onKatil={handleJoinRoom}
+                onGeri={moduSec}
+              />
             )}
 
             {errorMessage && (

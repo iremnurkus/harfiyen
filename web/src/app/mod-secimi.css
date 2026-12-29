@@ -1,95 +1,124 @@
-/* Karşılama ekranı: iki büyük mod kartı */
-.mod-secimi { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5) var(--space-4); }
-.mod-secimi .panel-heading { grid-column: 1 / -1; }
-.mod-secimi .panel-heading h2 { max-width: 16ch; font-size: clamp(2.5rem, 6vw, 4.25rem); }
-.mod-secimi .panel-heading h2 em { color: var(--accent); font-style: normal; }
-
-.mod-kart {
+/* Karşılama ekranı: tek tabla ikiye bölünür. Üstte renkli şerit ve karakterler, altta yazı ve düğme */
+.app-shell:has(.mod-tabla) .hero.is-start { flex: 1; justify-content: center; padding-block: 5rem 2rem; }
+.mod-secimi h2 { margin-bottom: 4rem; font-size: clamp(2.5rem, 4.4vw, 3.375rem); text-align: center; }
+.mod-tabla {
+  --k: min(14.25rem, 19vw); /* karakter boyu */
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8;
+}
+.mod-yari {
   --renk: #e02424;
   --renk-koyu: #a31212;
   display: flex;
+  min-width: 0;
   flex-direction: column;
-  align-items: flex-start;
-  gap: var(--space-2);
-  padding: var(--space-4);
+  padding: 0;
   border: 0;
-  border-radius: var(--radius-card);
-  background: var(--surface);
+  border-radius: var(--radius-card) 0 0 var(--radius-card);
+  background: none;
   color: var(--foreground);
-  box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8;
   text-align: left;
+}
+.mod-yari.is-tek { --renk: #1f4bff; --renk-koyu: #1230b0; border-radius: 0 var(--radius-card) var(--radius-card) 0; }
+
+.mod-serit { display: flex; height: var(--k); align-items: flex-end; justify-content: center; border-radius: var(--radius-card) 0 0; background: var(--renk); }
+.is-tek .mod-serit { border-radius: 0 var(--radius-card) 0 0; }
+.mod-serit > span { flex: none; width: var(--k); aspect-ratio: 1; margin-inline: calc(var(--k) * -0.12); transition: transform 0.2s cubic-bezier(0.2, 1.6, 0.4, 1); }
+.mod-serit > span:nth-child(even) { width: calc(var(--k) * 0.89); }
+.is-tek .mod-serit > span { width: calc(var(--k) * 1.12); }
+/* Karakter şeridin üstünden taşar, altı düz kesilir */
+.mod-serit .karakter { overflow: visible; clip-path: inset(-20% -20% 0); }
+.mod-serit .karakter > rect { fill: transparent; }
+
+.mod-bilgi { display: flex; flex: 1; flex-direction: column; gap: 0.625rem; padding: 0 2.25rem 2rem; }
+.is-tek .mod-bilgi { padding-inline: 1.875rem; border-left: 3px solid var(--cell); }
+.mod-bilgi strong { font-size: 2.125rem; font-weight: 800; letter-spacing: -0.03em; line-height: 1.05; }
+.mod-aciklama { margin-bottom: 0.25rem; line-height: 1.45; }
+.mod-git {
+  display: flex;
+  min-height: 3.75rem;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  margin-top: auto;
+  border-radius: var(--radius);
+  background: var(--renk);
+  color: #fff;
+  box-shadow: 0 5px 0 var(--renk-koyu);
+  font-size: 1.1875rem;
+  font-weight: 800;
   transition: transform 0.12s ease-out;
 }
-.mod-kart.is-antrenman, .is-antrenman .mod-taslar { --renk: var(--dogru); --renk-koyu: var(--dogru-koyu); }
-.mod-kart:hover { transform: translateY(-4px); }
-.mod-kart:active { transform: translateY(2px); }
+.mod-yari:hover .mod-serit > span { transform: translateY(-8px); }
+.mod-yari:hover .mod-git { transform: translateY(-3px); }
+.mod-yari:active .mod-git { transform: translateY(3px); box-shadow: 0 2px 0 var(--renk-koyu); }
 
-.mod-taslar { --renk: #e02424; --renk-koyu: #a31212; display: flex; gap: var(--space-2); margin-bottom: var(--space-2); }
+/* Harf taşları: giriş sayfasındaki DÖRT başlığında da kullanılır */
+.mod-taslar { display: flex; gap: var(--space-2); margin-bottom: var(--space-2); }
 .mod-taslar > span {
   display: grid;
   width: 3rem;
   aspect-ratio: 1;
   place-items: center;
   border-radius: 12px;
-  background: var(--renk);
+  background: var(--renk, #e02424);
   color: #fff;
-  box-shadow: 0 4px 0 var(--renk-koyu);
+  box-shadow: 0 4px 0 var(--renk-koyu, #a31212);
   font-size: 1.6875rem;
   font-weight: 800;
   line-height: 1;
 }
-.mod-kart strong { font-size: 1.75rem; font-weight: 800; letter-spacing: -0.025em; line-height: 1.1; }
-.mod-aciklama { color: var(--secondary); line-height: 1.45; }
-.mod-git {
-  display: inline-flex;
-  min-height: var(--control-height);
-  align-items: center;
-  gap: var(--space-2);
-  margin-top: auto;
-  padding: 0 var(--space-4);
-  border-radius: var(--radius);
-  background: var(--renk);
-  color: #fff;
-  box-shadow: 0 4px 0 var(--renk-koyu);
-  font-weight: 800;
+/* Şeritle beyaz alanın birleştiği yerde durur */
+.mod-bilgi .mod-taslar { position: relative; gap: 0.6875rem; margin: -2.125rem 0 0.125rem; }
+.mod-bilgi .mod-taslar > span { width: 4rem; border-radius: 14px; box-shadow: 0 0 0 5px var(--surface); font-size: 2.375rem; }
+
+/* Tablet ve telefon: iki yarı alt alta */
+@media (max-width: 999px) {
+  .app-shell:has(.mod-tabla) .hero.is-start { padding-block: 5rem var(--space-5); }
+  .mod-secimi { width: 100%; max-width: 34rem; margin-inline: auto; }
+  .mod-secimi h2 { margin: 0 0.25rem 3rem; font-size: 2.125rem; text-align: left; }
+  .mod-tabla { --k: min(10.5rem, 31vw); grid-template-columns: minmax(0, 1fr); }
+  .mod-yari { border-radius: var(--radius-card) var(--radius-card) 0 0; }
+  .mod-yari.is-tek { border-radius: 0 0 var(--radius-card) var(--radius-card); }
+  .mod-serit { border-radius: var(--radius-card) var(--radius-card) 0 0; }
+  .is-tek .mod-serit { height: calc(var(--k) * 1.2); border-radius: 0; }
+  .is-tek .mod-serit > span { width: calc(var(--k) * 1.32); }
+  .mod-bilgi, .is-tek .mod-bilgi { padding: 0 1.25rem 1.625rem; border-left: 0; }
+  .mod-bilgi strong { font-size: 1.6875rem; }
+  .mod-bilgi .mod-taslar { margin-top: -1.625rem; }
+  .mod-bilgi .mod-taslar > span { width: 3.125rem; border-radius: 12px; font-size: 1.875rem; }
 }
 
-/* Oda kurma ekranının başlığı: modun adı büyük taşlarla, açıklaması yanında */
-.panel-heading > div:has(.mod-adi) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
-.mod-adi .mod-taslar { margin: 0; }
-.mod-adi .mod-taslar > span { width: 4.5rem; border-radius: 16px; box-shadow: 0 6px 0 var(--renk-koyu); font-size: 2.75rem; letter-spacing: 0; }
-.mod-adi + .panel-lead { margin: 0; }
-
-/* Mod seçimine dönüş */
+/* Mod seçimine dönüş: çerçevesiz, yalnız ok ve yazı; üstüne gelince renklenir, ok sola kayar */
 .mod-geri {
   display: inline-flex;
   min-height: 2.5rem;
   align-items: center;
   gap: 0.375rem;
-  padding: 0 0.875rem;
-  border: 2px solid var(--foreground);
-  border-radius: 999px;
-  background: var(--surface);
+  padding: 0 0.25rem;
+  border: 0;
+  background: none;
   color: var(--foreground);
-  font-size: 0.9375rem;
+  font-size: 1rem;
   font-weight: 700;
   line-height: 1;
+  transition: color 0.12s linear;
 }
-.mod-geri:hover { background: var(--foreground); color: var(--background); }
+.mod-geri span { transition: transform 0.15s ease-out; }
+.mod-geri:hover { color: var(--accent-deep); }
+.mod-geri:hover span { transform: translateX(-4px); }
 /* Solda yer varsa: başlıkla ya da soru kartının üstüyle hizalı, içeriğin dışında */
 @media (min-width: 1400px) {
   .mod-geri { position: absolute; top: 1rem; right: calc(100% + var(--space-4)); }
   .game-screen.is-antrenman { position: relative; }
   .is-antrenman > .mod-geri { grid-column: 1; grid-row: 2; top: 1.75rem; }
 }
-/* Solda yer yoksa: başlığın yanında (telefonda üstünde), antrenmanda soru sayısının solunda */
+/* Solda yer yoksa: antrenmanda soru sayısının solunda */
 @media (max-width: 1399px) {
   .is-antrenman > .mod-geri { grid-column: 1; grid-row: 1; justify-self: start; }
   .is-antrenman .game-meta { margin-left: 6.25rem; }
 }
 @media (max-width: 760px) { .is-antrenman .meta-mod { display: none; } }
-@media (max-width: 760px) {
-  .panel-heading .mod-geri { margin-right: 100%; white-space: nowrap; }
-}
-/* Telefonda iki kart yan yana sığmaz: alt alta */
-@media (max-width: 760px) { .mod-secimi { grid-template-columns: minmax(0, 1fr); row-gap: var(--space-4); } }

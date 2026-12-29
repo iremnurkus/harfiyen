@@ -1,4 +1,4 @@
-/** Mod seçme ekranına dönüş. Geniş ekranda sloganın ya da soru kartının solundaki boşlukta durur. */
+/** Mod seçme ekranına dönüş. Girişte logonun yanında, antrenmanda soru kartının solundaki boşlukta durur. */
 export default function GeriDugmesi({ onGeri }: { onGeri: () => void }) {
   return (
     <button className="mod-geri" type="button" aria-label="Mod seçimine dön" onClick={onGeri}>

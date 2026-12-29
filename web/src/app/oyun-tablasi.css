@@ -1,0 +1,156 @@
+/* Oyun ekranı: tek tabla ikiye bölünür. Solda renkli yarı (karakter ya da soru), sağda harfler; altında ince oyuncu kartları */
+.game-screen.is-oda { --tabla: 24rem; --kart-h: var(--tabla); }
+@media (min-height: 700px) { .game-screen.is-oda { --tabla: 28.75rem; } }
+@media (min-height: 860px) { .game-screen.is-oda { --tabla: 35rem; } }
+.is-oda .oyun-araclari, .is-oda > .text-button.hata-bildir { margin-right: 0; }
+.game-screen.is-oda > .round-end-card { margin: 0; box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8; }
+
+.oyun-tablasi {
+  display: grid;
+  grid-row: 2;
+  height: var(--tabla);
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8;
+}
+.oyun-tablasi > * { min-width: 0; min-height: 0; }
+.oyun-tablasi.is-secim { grid-template-columns: 31.25% minmax(0, 1fr); }
+.oyun-tablasi.soru-tablasi { grid-template-columns: 48.6% minmax(0, 1fr); }
+.tabla-renkli { position: relative; border-radius: var(--radius-card) 0 0 var(--radius-card); background: #ffd400; transition: background-color 0.3s ease-out; }
+.tabla-beyaz { display: flex; flex-direction: column; justify-content: center; padding: 1.5rem 1.875rem 1.75rem; }
+
+/* Karakter tablanın altından yükselir, kulakları kenardan taşabilir */
+.tabla-karakter { position: absolute; bottom: 0; left: 50%; width: calc(var(--tabla) * 0.85); aspect-ratio: 1; transform: translateX(-50%); pointer-events: none; }
+.tabla-karakter .karakter { overflow: visible; clip-path: inset(-20% -20% 0); }
+.tabla-karakter .karakter > rect { fill: transparent; }
+.tabla-harfi { display: grid; width: 60%; aspect-ratio: 1; place-items: center; margin: 20% auto 0; border: 4px solid var(--foreground); border-radius: 50%; background: #ffc21a; color: var(--foreground); font-size: calc(var(--tabla) * 0.28); font-weight: 800; line-height: 1; }
+
+/* Harf seçme */
+.is-secim .tabla-beyaz { gap: 1.125rem; }
+.is-secim h2 { overflow: hidden; padding-bottom: 0.1em; font-size: min(2.5rem, 3.2vw); line-height: 1.1; text-overflow: ellipsis; white-space: nowrap; }
+.is-secim .board-grid { flex: 1; grid-template-columns: repeat(6, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); gap: 0.8125rem 0.6875rem; }
+.is-secim .board-slot { min-height: 0; border-radius: 14px; }
+.is-secim .slot-letter { font-size: calc(var(--tabla) * 0.07); }
+.is-secim .slot-points { font-size: 0.875rem; }
+
+/* Soru: sol yarı */
+.soru-tablasi { --harf: #e02424; --harf-koyu: #a31212; }
+.soru-tablasi .tabla-renkli { background: #e02424; color: #fff; }
+.soru-tablasi.is-cevaplaniyor .tabla-renkli { background: var(--foreground); }
+.soru-yarisi { container-type: inline-size; display: flex; height: 100%; flex-direction: column; justify-content: space-between; padding: calc(var(--tabla) * 0.08) 2.5rem 2rem; }
+.soru-tanimi { font-size: min(calc(var(--tabla) * var(--punto) / 460), calc(100cqw * var(--punto) / 480)); font-weight: 800; letter-spacing: -0.025em; line-height: 1.08; overflow-wrap: break-word; text-wrap: pretty; }
+.soru-olculeri { --olcu: calc(var(--tabla) * 0.19); display: flex; align-items: center; gap: var(--space-3); }
+.soru-puani { display: flex; min-width: var(--olcu); height: var(--olcu); flex-direction: column; align-items: center; justify-content: center; padding-inline: var(--space-3); border-radius: var(--radius); background: #fff; color: var(--foreground); font-size: calc(var(--olcu) * 0.39); font-weight: 800; line-height: 1; }
+.soru-puani small { font-size: 0.9375rem; font-weight: 700; line-height: 1.1; }
+.soru-suresi {
+  display: grid;
+  width: var(--olcu);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, #fff 76%, transparent 78%), conic-gradient(#ffd400 calc(var(--kalan, 1) * 360deg), #ffffff55 0);
+  color: var(--foreground);
+  font-size: calc(var(--olcu) * 0.34);
+  font-weight: 800;
+  line-height: 1;
+}
+.soru-suresi.is-low { color: #c01717; }
+.soru-tablasi .tabla-karakter { right: 1.5rem; left: auto; width: calc(var(--tabla) * 0.53); transform: none; animation: tabla-karakter-gel 0.35s cubic-bezier(0.2, 1.3, 0.4, 1); }
+@keyframes tabla-karakter-gel {
+  from { opacity: 0; transform: translateY(30%); }
+  to { opacity: 1; transform: none; }
+}
+
+/* Soru: harfler. --k kutunun genişliği; oranlar OyunTablasi.tsx'teki kutuBoyu ile aynı olmalı */
+.soru-tablasi .tabla-beyaz { container-type: inline-size; align-items: center; gap: calc(var(--tabla) * 0.08); }
+.harf-satiri { --k: min(calc(var(--tabla) * var(--genis) / 460), calc(100cqw * var(--genis) / 532)); display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--k) * 0.2) calc(var(--k) * 0.5); }
+.harf-kelimesi { display: flex; gap: calc(var(--k) * 0.13); }
+.soru-tablasi .letter-box { position: relative; width: var(--k); height: calc(var(--k) * 1.15); aspect-ratio: auto; border-radius: calc(var(--k) * 0.2); background: var(--cell); box-shadow: 0 4px 0 var(--line); font-size: calc(var(--k) * 0.6); }
+.soru-tablasi .letter-box.is-open { background: var(--harf); color: #fff; box-shadow: 0 4px 0 var(--harf-koyu); }
+
+/* Doğru cevap: kutular sırayla döner, arkadan yeşil yüz çıkar; hareketler game.css'te (31) */
+.soru-tablasi.is-correct .letter-box { background: var(--dogru); color: #fff; box-shadow: 0 4px 0 var(--dogru-koyu); animation: harf-cevir 0.55s linear var(--sira) backwards, on-yuz 0.55s linear var(--sira) backwards; }
+.soru-tablasi.is-correct .letter-box.was-closed { animation-name: harf-cevir, on-yuz-kapali; }
+.soru-tablasi.is-correct .letter-box.was-closed::before { position: absolute; inset: 0; display: grid; place-items: center; color: var(--foreground); content: "_"; opacity: 0; animation: alt-cizgi 0.55s linear var(--sira) backwards; }
+
+/* Soru: cevap alanı */
+.soru-tablasi .answer-area { min-height: 4rem; }
+.soru-tablasi .answer-submit, .soru-tablasi .buzz-button { min-height: 3.75rem; background: var(--harf); color: #fff; box-shadow: 0 5px 0 var(--harf-koyu); font-size: 1.1875rem; }
+.soru-tablasi .answer-submit:hover:not(:disabled), .soru-tablasi .buzz-button:hover:not(:disabled) { background: #ee3b3b; }
+.soru-tablasi .answer-submit:active:not(:disabled), .soru-tablasi .buzz-button:active:not(:disabled) { box-shadow: 0 2px 0 var(--harf-koyu); }
+.soru-tablasi .answer-form { flex-direction: row; }
+.soru-tablasi .answer-form .primary-button { width: auto; }
+.soru-tablasi .answer-input { min-height: 3.75rem; }
+
+/* Oyuncu kartları: ince şerit; sırası gelen ve cevap veren lacivert, cevap veren ayrıca büyür */
+.oyuncu-kartlari { display: grid; grid-row: 3; grid-auto-columns: minmax(0, 16.875rem); grid-auto-flow: column; justify-content: center; gap: 1.625rem; margin-top: 1.125rem; }
+.oyuncu-karti {
+  position: relative;
+  display: grid;
+  height: 4.125rem;
+  grid-template: 100% / 4.25rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.625rem;
+  padding: 0 1.125rem 0 0.5rem;
+  border-radius: 18px;
+  background: #fb5a24;
+  color: #fff;
+  box-shadow: 0 5px 0 #b83a0c;
+  transition: scale 0.3s ease-out, background-color 0.3s ease-out;
+}
+.oyuncu-karti.is-active { background: var(--foreground); box-shadow: 0 5px 0 var(--foreground-deep); }
+.oyuncu-karti.is-cevapliyor { z-index: 2; scale: 1.1; }
+.oyuncu-yuzu { align-self: end; width: 4.5rem; aspect-ratio: 1; }
+.oyuncu-yuzu .karakter { overflow: visible; clip-path: inset(-20% -20% 0); }
+.oyuncu-yuzu .karakter > rect { fill: transparent; }
+.oyuncu-yuzu.is-harf { display: grid; width: 2.75rem; align-self: center; justify-self: center; place-items: center; border-radius: 50%; background: var(--cell); color: var(--foreground); font-size: 1.375rem; font-weight: 800; line-height: 1; }
+.oyuncu-karti .score-name { color: inherit; font-size: 1.0625rem; font-weight: 800; }
+.oyuncu-karti .score-value { grid-column: 3; color: inherit; font-size: 1.75rem; }
+.oyuncu-karti.is-active .score-value { color: #ff8a5c; }
+/* "1240 + 150" sığsın diye isim o an gizlenir */
+.oyuncu-karti:has(.eklenen-puan) .score-name { display: none; }
+
+@media (max-width: 1199px) {
+  .oyuncu-kartlari { gap: 0.875rem; }
+  .oyuncu-karti { grid-template-columns: 3.75rem minmax(0, 1fr) auto; gap: 0.25rem; padding: 0 0.75rem 0 0.25rem; }
+  .oyuncu-yuzu { width: 3.75rem; }
+  .oyuncu-karti .score-name { font-size: 0.9375rem; }
+  .oyuncu-karti .score-value { font-size: 1.375rem; }
+  .oyuncu-karti.is-cevapliyor { scale: 1.05; }
+}
+
+/* Tablet ve telefon: iki yarı alt alta */
+@media (max-width: 999px) {
+  .game-screen.is-oda { width: 100%; max-width: 34rem; margin-inline: auto; }
+  .oyun-tablasi { height: auto; }
+  .oyun-tablasi.is-secim, .oyun-tablasi.soru-tablasi { grid-template-columns: minmax(0, 1fr); }
+  .tabla-renkli { border-radius: var(--radius-card) var(--radius-card) 0 0; }
+  .tabla-beyaz { padding: 1rem 0.8125rem 1.25rem; }
+
+  .is-secim .tabla-renkli { height: 8.625rem; }
+  .tabla-karakter { width: 9.875rem; }
+  .tabla-harfi { font-size: 3rem; }
+  .is-secim .tabla-beyaz { gap: 0.875rem; }
+  .is-secim h2 { font-size: min(1.625rem, 6.6vw); text-align: center; text-wrap: balance; white-space: normal; }
+  .is-secim .board-grid { grid-auto-rows: 3.625rem; gap: 0.6875rem 0.4375rem; }
+  .is-secim .slot-letter { font-size: 1.5625rem; }
+  .is-secim .slot-points { font-size: 0.8125rem; }
+
+  .soru-yarisi { height: auto; min-height: 14.75rem; gap: 2.75rem; padding: 1.25rem 1.125rem 1rem; }
+  .soru-tanimi { font-size: calc(var(--punto) * 0.36px + 0.6875rem); }
+  .soru-olculeri { --olcu: 3.875rem; gap: 0.75rem; }
+  .soru-puani { padding-inline: 0.875rem; }
+  .soru-puani small { font-size: 0.8125rem; }
+  .soru-tablasi .tabla-karakter { right: 0.625rem; width: 8rem; }
+  .soru-tablasi .tabla-beyaz { gap: 1.25rem; padding-top: 1.375rem; }
+  .harf-satiri { --k: min(3.25rem, calc(100cqw * var(--dar) / 334)); }
+  .soru-tablasi .answer-submit { padding-inline: 1rem; font-size: 1.0625rem; }
+
+  .oyuncu-kartlari { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: 0.875rem 0.625rem; margin-top: 0.25rem; }
+  .oyuncu-karti { height: 3.25rem; grid-template-columns: 2.875rem minmax(0, 1fr) auto; gap: 0.25rem; padding: 0 0.5rem 0 0.25rem; }
+  .oyuncu-karti.is-cevapliyor { scale: 1.04; }
+  .oyuncu-yuzu { width: 2.875rem; }
+  .oyuncu-yuzu.is-harf { width: 2.25rem; font-size: 1.125rem; }
+  .oyuncu-karti .score-name { font-size: 0.875rem; }
+  .oyuncu-karti .score-value { font-size: 1.125rem; }
+}

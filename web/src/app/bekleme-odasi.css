@@ -1,0 +1,71 @@
+/* Bekleme odası: solda oyuncular geldikçe dolan D, Ö, R, T sütunları, sağda oda kodu ve düğmeler */
+.hero.is-waiting { padding-bottom: 3.75rem; }
+.bekleme { display: grid; grid-template-columns: minmax(0, 1fr) 23rem; align-items: center; gap: var(--space-5); }
+
+.sutunlar { --taban: 0.75rem; --bilgi: 4.25rem; position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; gap: 0.75rem; margin: 0; padding: 0; list-style: none; }
+/* Sütunların bastığı zemin çizgisi */
+.sutunlar::after { position: absolute; right: 0; bottom: var(--bilgi); left: 0; height: var(--taban); border-radius: 0 0 8px 8px; background: var(--foreground); content: ""; }
+
+.sutun { --boy: 15.5rem; display: flex; min-width: 0; flex-direction: column; align-items: center; }
+.sutun:nth-child(2) { --boy: 11.75rem; }
+.sutun:nth-child(3) { --boy: 8.75rem; }
+.sutun:nth-child(4) { --boy: 6.25rem; }
+
+.sutun-karakter { width: 6.75rem; aspect-ratio: 1; opacity: 0.13; filter: brightness(0); }
+.is-dolu .sutun-karakter { width: 11.5rem; margin-inline: -1rem; opacity: 1; filter: none; animation: sutuna-cik 0.4s cubic-bezier(0.2, 1.3, 0.4, 1); }
+.is-dolu .sutun-karakter.is-kopuk { opacity: 0.45; filter: grayscale(1); }
+.sutun-harfi { display: grid; width: 60%; aspect-ratio: 1; place-items: center; margin: 32% auto 8%; border: 3px solid var(--foreground); border-radius: 50%; background: #ffc21a; font-size: 3rem; font-weight: 800; line-height: 1; }
+
+.sutun-tas {
+  position: relative; /* karakterin altını örter */
+  display: grid;
+  width: 100%;
+  height: var(--boy);
+  place-items: center;
+  padding-top: 0.75rem;
+  border-radius: 24px 24px 0 0;
+  background: #e02424;
+  color: #fff;
+  box-shadow: inset 0 0.75rem 0 #ff5a4d;
+  font-size: 5rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.sutun-bilgi { display: flex; width: 100%; height: var(--bilgi); flex-direction: column; margin-top: var(--taban); padding-top: 0.625rem; font-size: 0.9375rem; line-height: 1.25; text-align: center; }
+.sutun-bilgi strong { overflow: hidden; color: var(--foreground); font-size: 1.125rem; font-weight: 800; text-overflow: ellipsis; white-space: nowrap; }
+.sutun-bilgi span { color: var(--secondary); font-weight: 600; }
+.sutun-bilgi .is-hazir { color: var(--dogru); font-weight: 800; }
+.sutun:not(.is-dolu) strong { color: var(--secondary); font-size: 1rem; font-weight: 600; }
+
+.bekleme-kart { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.875rem; padding: 1.75rem; border-radius: var(--radius-card); background: var(--surface); box-shadow: 0 6px 0 var(--line), 10px 12px 0 -2px #ffd9b8; }
+.bekleme-kod { display: grid; gap: var(--space-1); }
+.bekleme-kod span { font-weight: 700; }
+.bekleme-kod strong { font-size: 3.5rem; font-weight: 800; letter-spacing: 0.06em; line-height: 1; }
+.bekleme-sayi { display: flex; justify-content: space-between; margin-top: var(--space-2); font-weight: 700; }
+.bekleme-kart .primary-button { min-height: 4rem; font-size: 1.1875rem; }
+.bekleme-ipucu { color: var(--secondary); font-size: 1rem; line-height: 1.4; }
+
+@keyframes sutuna-cik {
+  from { opacity: 0; transform: translateY(45%); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (max-width: 999px) {
+  .bekleme { grid-template-columns: minmax(0, 1fr); gap: var(--space-3); width: 100%; max-width: 40rem; margin-inline: auto; }
+}
+@media (max-width: 760px) {
+  .sutunlar { --taban: 0.5rem; --bilgi: 5.25rem; gap: 0.4375rem; }
+  .sutun { --boy: 8.75rem; }
+  .sutun:nth-child(2) { --boy: 6.75rem; }
+  .sutun:nth-child(3) { --boy: 5.25rem; }
+  .sutun:nth-child(4) { --boy: 4rem; }
+  .sutun-tas { padding-top: 0.5rem; border-radius: 15px 15px 0 0; box-shadow: inset 0 0.5rem 0 #ff5a4d; font-size: 2.875rem; }
+  .sutun-karakter { width: 3.75rem; }
+  .is-dolu .sutun-karakter { width: 6.25rem; }
+  .sutun-harfi { font-size: 1.75rem; }
+  .sutun-bilgi { padding-top: var(--space-2); font-size: 0.8125rem; }
+  .sutun-bilgi strong, .sutun:not(.is-dolu) strong { font-size: 0.875rem; }
+  .bekleme-kart { padding: 1.25rem; }
+  .bekleme-kod strong { font-size: min(3.5rem, 15vw); }
+}

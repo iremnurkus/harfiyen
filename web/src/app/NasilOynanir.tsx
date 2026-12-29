@@ -20,18 +20,37 @@ const ADIMLAR = [
   },
 ];
 
+/** "Nasıl oynanır?" düğmesi ve açtığı kurallar kutusu; dışına tıklayınca ya da Esc ile de kapanır. */
 export default function NasilOynanir() {
   return (
-    <section className="nasil-oynanir" aria-labelledby="nasil-baslik">
-      <h3 id="nasil-baslik">Nasıl oynanır?</h3>
-      <ol>
-        {ADIMLAR.map(({ baslik, metin }) => (
-          <li key={baslik}>
-            <strong>{baslik}</strong>
-            <span>{metin}</span>
-          </li>
-        ))}
-      </ol>
-    </section>
+    <>
+      <button className="secondary-button nasil-dugmesi" type="button" popoverTarget="nasil-oynanir">
+        Nasıl oynanır?
+      </button>
+      <section
+        className="nasil-oynanir"
+        id="nasil-oynanir"
+        popover="auto"
+        aria-labelledby="nasil-baslik"
+      >
+        <h3 id="nasil-baslik">Nasıl oynanır?</h3>
+        <ol>
+          {ADIMLAR.map(({ baslik, metin }) => (
+            <li key={baslik}>
+              <strong>{baslik}</strong>
+              <span>{metin}</span>
+            </li>
+          ))}
+        </ol>
+        <button
+          className="secondary-button"
+          type="button"
+          popoverTarget="nasil-oynanir"
+          popoverTargetAction="hide"
+        >
+          Anladım
+        </button>
+      </section>
+    </>
   );
 }

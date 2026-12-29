@@ -4,7 +4,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import "./antrenman.css";
 import GeriDugmesi from "./GeriDugmesi";
 import HataBildir from "./HataBildir";
-import { findLineBreaks } from "./harfler";
+import { SoruTablasi } from "./OyunTablasi";
 
 type Soru = { definition: string; answer: string };
 
@@ -146,13 +146,9 @@ export default function Antrenman({ istek, onGeri }: Props) {
   };
 
   const harfler = soru ? Array.from(soru.answer) : [];
-  const uzun = harfler.length > 16;
-  const genisKirilma = uzun ? findLineBreaks(harfler, 20) : new Set<number>();
-  const darKirilma = uzun ? findLineBreaks(harfler, 11) : new Set<number>();
-  const tanimBoyu = soru?.definition.length ?? 0;
 
   return (
-    <section className="game-screen is-antrenman">
+    <section className="game-screen is-oda is-antrenman">
       <GeriDugmesi onGeri={onGeri} />
       <div className="game-topbar">
         <span className="game-meta">
@@ -167,88 +163,59 @@ export default function Antrenman({ istek, onGeri }: Props) {
         />
       )}
 
-      <div key={soruNo} className={`question-card ${durum === "bildi" ? "is-correct" : ""}`}>
-        <div className="question-definition">
-          <p
-            className={`definition-text ${tanimBoyu > 90 ? "is-long" : tanimBoyu > 55 ? "is-medium" : ""}`}
-          >
-            {soru?.definition ?? (hata || "Sorular hazırlanıyor…")}
-          </p>
-        </div>
-
-        <div className="question-content-row">
-          <div
-            className={`letter-row ${uzun ? "is-long" : harfler.length > 10 ? "is-many" : ""}`}
-            aria-label="Cevap harfleri"
-          >
-            {harfler.map((harf, i) => {
-              const bosluk = harf === " ";
-              const gorunur = acik.has(i) || durum !== "soru";
-              return (
-                <span
-                  key={i}
-                  className={`letter-box ${bosluk ? "is-space" : gorunur ? "is-open" : ""} ${durum === "bildi" && !bosluk && !acik.has(i) ? "was-closed" : ""} ${genisKirilma.has(i) ? "is-break-wide" : ""} ${darKirilma.has(i) ? "is-break-narrow" : ""}`}
-                >
-                  {bosluk ? "" : gorunur ? harf : "_"}
-                </span>
-              );
-            })}
-          </div>
-          <div className="question-side-info">
-            <span />
-            <div className="metric-box points-box" aria-label={`${bilinen} doğru cevap`}>
-              {bilinen}
-              <small>doğru</small>
-            </div>
-          </div>
-        </div>
-
-        <div className="answer-area">
-          {!soru ? (
-            hata && (
-              <button
-                className="buzz-button"
-                type="button"
-                onClick={() => {
-                  setHata("");
-                  void yukle();
-                }}
-              >
-                Tekrar dene
-              </button>
-            )
-          ) : durum === "soru" ? (
-            <form className="answer-form" onSubmit={cevapla}>
-              <input
-                aria-invalid={yanlis}
-                aria-label="Cevabın"
-                autoComplete="off"
-                autoFocus
-                autoCapitalize="characters"
-                className={`answer-input ${yanlis ? "is-yanlis" : ""}`}
-                lang="tr"
-                onChange={(e) => {
-                  setGirdi(e.target.value.toLocaleUpperCase("tr-TR"));
-                  setYanlis(false);
-                }}
-                placeholder={yanlis ? "Olmadı, tekrar dene…" : "Cevabını yaz…"}
-                value={girdi}
-              />
-              <button
-                className="primary-button answer-submit"
-                type="submit"
-                disabled={!girdi.trim()}
-              >
-                Cevapla <span aria-hidden="true">→</span>
-              </button>
-            </form>
-          ) : (
-            <button className="buzz-button" type="button" autoFocus onClick={sonraki}>
-              Sonraki soru <span aria-hidden="true">→</span>
+      <SoruTablasi
+        key={soruNo}
+        tanim={soru?.definition ?? (hata || "Sorular hazırlanıyor…")}
+        harfler={harfler.map((harf, i) => (harf === " " || acik.has(i) || durum !== "soru" ? harf : ""))}
+        oncekiHarfler={harfler.map((harf, i) => (harf === " " || acik.has(i) ? harf : ""))}
+        dogru={durum === "bildi"}
+        puan={bilinen}
+        puanAdi="doğru"
+      >
+        {!soru ? (
+          hata && (
+            <button
+              className="buzz-button"
+              type="button"
+              onClick={() => {
+                setHata("");
+                void yukle();
+              }}
+            >
+              Tekrar dene
             </button>
-          )}
-        </div>
-      </div>
+          )
+        ) : durum === "soru" ? (
+          <form className="answer-form" onSubmit={cevapla}>
+            <input
+              aria-invalid={yanlis}
+              aria-label="Cevabın"
+              autoComplete="off"
+              autoFocus
+              autoCapitalize="characters"
+              className={`answer-input ${yanlis ? "is-yanlis" : ""}`}
+              lang="tr"
+              onChange={(e) => {
+                setGirdi(e.target.value.toLocaleUpperCase("tr-TR"));
+                setYanlis(false);
+              }}
+              placeholder={yanlis ? "Olmadı, tekrar dene…" : "Cevabını yaz…"}
+              value={girdi}
+            />
+            <button
+              className="primary-button answer-submit"
+              type="submit"
+              disabled={!girdi.trim()}
+            >
+              Cevapla <span aria-hidden="true">→</span>
+            </button>
+          </form>
+        ) : (
+          <button className="buzz-button" type="button" autoFocus onClick={sonraki}>
+            Sonraki soru <span aria-hidden="true">→</span>
+          </button>
+        )}
+      </SoruTablasi>
 
       <div className="antrenman-eylemler">
         <button

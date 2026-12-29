@@ -880,7 +880,7 @@ public sealed class RoomRegistry
     }
 
     // İstemcideki Karakter.tsx listeleriyle aynı olmalı: hayvan sayısı, sonra baş/göz/boyun aksesuarları ("yok" dahil)
-    private static readonly int[] CharacterOptionCounts = [16, 9, 7, 6];
+    private static readonly int[] CharacterOptionCounts = [17, 9, 7, 6];
 
     private static bool IsValidCharacter(string? character)
     {
