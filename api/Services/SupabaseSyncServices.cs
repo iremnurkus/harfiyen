@@ -207,3 +207,59 @@ public sealed class QuestionPoolRefreshService(
         }
     }
 }
+
+/// <summary>
+/// Son sorulan cevapları harfiyen_sorulanlar tablosuna yazar; API yeniden başlayınca aynı sorular öne geçmez.
+/// Hata olursa kayıtlar bellekte bekler ve daha sonra yeniden denenir.
+/// </summary>
+public sealed class AskedQuestionsPersistenceService(
+    QuestionBank questionBank,
+    SupabaseRest supabase,
+    ILogger<AskedQuestionsPersistenceService> logger) : BackgroundService
+{
+    private static readonly TimeSpan FlushInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(30);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (!supabase.IsEnabled) return;
+
+        var failing = false;
+        try
+        {
+            while (true)
+            {
+                await Task.Delay(failing ? RetryInterval : FlushInterval, stoppingToken);
+                try
+                {
+                    await questionBank.SyncAskedAsync(stoppingToken);
+                    if (failing)
+                        logger.LogInformation("Son sorulanlar yeniden Supabase'e yazılabiliyor.");
+                    failing = false;
+                }
+                // Supabase zaman aşımı da OperationCanceledException'dır; yalnızca kapanışta döngüden çıkılır
+                catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+                {
+                    // Sorun sürerken aynı uyarı tekrarlanmaz
+                    if (!failing)
+                        logger.LogWarning(ex, "Son sorulanlar Supabase ile eşitlenemedi; bellekte tutuluyor, yeniden denenecek.");
+                    failing = true;
+                }
+            }
+        }
+        catch (Exception) when (stoppingToken.IsCancellationRequested)
+        {
+        }
+
+        // Kapanırken bekleyenleri yaz
+        try
+        {
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            await questionBank.SyncAskedAsync(cts.Token);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Kapanışta son sorulanlar Supabase'e yazılamadı.");
+        }
+    }
+}

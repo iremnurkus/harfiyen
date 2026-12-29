@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace Harfiyen.Api.Services;
 
@@ -31,6 +32,9 @@ public sealed class QuestionBank
     private volatile PoolSnapshot _pool;
     // Cevap -> en son sorulduğu an. Tüm odalar için ortaktır; yeni panolarda en eski sorulanlar önce seçilir.
     private readonly ConcurrentDictionary<string, DateTime> _lastAsked = new(StringComparer.Ordinal);
+    // harfiyen_sorulanlar tablosuna henüz yazılmamış kayıtlar (yalnızca Supabase etkinken dolar).
+    private readonly ConcurrentDictionary<string, DateTime> _pendingAsked = new(StringComparer.Ordinal);
+    private volatile bool _askedLoaded;
     private readonly SupabaseRest _supabase;
     private readonly ILogger<QuestionBank> _logger;
 
@@ -46,6 +50,7 @@ public sealed class QuestionBank
             {
                 // Uygulama açılışında bir kez, eşzamanlı olarak yüklenir.
                 RefreshFromSupabaseAsync().GetAwaiter().GetResult();
+                LoadAskedAtStartup();
                 if (_pool.PoolAnswers.Count > 0)
                     return;
                 logger.LogWarning("Supabase'deki harfiyen_sorular tablosunda onaylı soru yok, havuz.jsonl denenecek.");
@@ -86,6 +91,68 @@ public sealed class QuestionBank
     }
 
     private sealed record SoruRow(string? Tanim, string? Cevap);
+
+    private const string AskedTable = "harfiyen_sorulanlar";
+
+    private sealed record SorulanRow(
+        [property: JsonPropertyName("cevap")] string Cevap,
+        [property: JsonPropertyName("soruldu")] DateTimeOffset Soruldu);
+
+    private void LoadAskedAtStartup()
+    {
+        try
+        {
+            LoadAskedAsync().GetAwaiter().GetResult();
+        }
+        catch (Exception ex)
+        {
+            // AskedQuestionsPersistenceService daha sonra yeniden dener
+            _logger.LogWarning(ex, "Son sorulanlar Supabase'den okunamadı; şimdilik yalnızca bellekte tutulacak.");
+        }
+    }
+
+    /// <summary>Son sorulanları tablodan okuyup bellektekilerle birleştirir; daha yeni olan tarih kalır.</summary>
+    private async Task LoadAskedAsync(CancellationToken ct = default)
+    {
+        var rows = await _supabase.SelectAllAsync<SorulanRow>(
+            $"{AskedTable}?select=cevap,soruldu&order=cevap", ct);
+
+        foreach (var row in rows)
+        {
+            var askedAt = row.Soruldu.UtcDateTime;
+            _lastAsked.AddOrUpdate(row.Cevap, askedAt, (_, previous) => askedAt > previous ? askedAt : previous);
+
+            // Tablodaki kayıt daha yeniyse bekleyen eski kayıt onu ezmesin
+            if (_pendingAsked.TryGetValue(row.Cevap, out var pending) && pending <= askedAt)
+                _pendingAsked.TryRemove(KeyValuePair.Create(row.Cevap, pending));
+        }
+
+        _askedLoaded = true;
+        _logger.LogInformation("Son sorulanlar Supabase'den yüklendi: {Count} kayıt", rows.Count);
+    }
+
+    /// <summary>
+    /// Bekleyen "soruldu" kayıtlarını tabloya yazar. Tablo henüz okunamadıysa önce onu okur.
+    /// Hata olursa kayıtlar beklemede kalır; çağıran sonra yeniden dener.
+    /// </summary>
+    public async Task SyncAskedAsync(CancellationToken ct = default)
+    {
+        if (!_askedLoaded)
+            await LoadAskedAsync(ct);
+
+        var batch = _pendingAsked.ToArray();
+        if (batch.Length == 0) return;
+
+        var rows = batch
+            .Select(entry => new SorulanRow(
+                entry.Key, new DateTimeOffset(DateTime.SpecifyKind(entry.Value, DateTimeKind.Utc))))
+            .ToList();
+        await _supabase.UpsertAsync(AskedTable, rows, "cevap", ct);
+
+        // Yazma sürerken aynı cevap yeniden sorulduysa tarihi değişmiştir; o kayıt beklemede kalır
+        foreach (var entry in batch)
+            _pendingAsked.TryRemove(entry);
+    }
 
     private void LoadFromFile()
     {
@@ -159,7 +226,13 @@ public sealed class QuestionBank
     /// <summary>Sorunun oyunculara gösterildiğini kaydeder; sonraki panolarda sona bırakılır.</summary>
     public void MarkAsked(string answer, DateTime askedAt)
     {
-        _lastAsked.AddOrUpdate(answer, askedAt, (_, previous) => askedAt > previous ? askedAt : previous);
+        var latest = _lastAsked.AddOrUpdate(
+            answer, askedAt, (_, previous) => askedAt > previous ? askedAt : previous);
+
+        // Yalnızca tarihi gerçekten değişen cevap tabloya yazılmak üzere bekletilir
+        if (_supabase.IsEnabled && latest == askedAt)
+            _pendingAsked.AddOrUpdate(
+                answer, askedAt, (_, previous) => askedAt > previous ? askedAt : previous);
     }
 
     /// <summary>

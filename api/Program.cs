@@ -28,6 +28,8 @@ builder.Services.AddSingleton<SupabaseRest>();
 builder.Services.AddSingleton<QuestionBank>();
 builder.Services.AddSingleton<RoomRegistry>();
 builder.Services.AddSingleton<QuestionReports>();
+// Servisler ters sırayla durur: sorulanlar en son yazılsın diye ilk sırada
+builder.Services.AddHostedService<AskedQuestionsPersistenceService>();
 builder.Services.AddHostedService<RoomPersistenceService>();
 builder.Services.AddHostedService<QuestionPoolRefreshService>();
 
