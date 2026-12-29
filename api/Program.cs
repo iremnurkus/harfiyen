@@ -66,6 +66,18 @@ if (string.IsNullOrWhiteSpace(port))
 app.UseCors("Frontend");
 app.MapControllers();
 app.MapHub<GameHub>("/hubs/game");
-app.MapGet("/health", () => Results.Ok(new { status = "ok" }));
+// Anahtar ya da hata ayrıntısı içermez. Supabase sorunlu olsa da oyun çalıştığı için durum hep 200/"ok" kalır.
+app.MapGet("/health", (QuestionBank questionBank, SupabaseRest supabase) =>
+{
+    var (count, source) = questionBank.PoolInfo;
+    return Results.Ok(new
+    {
+        status = "ok",
+        sorular = count,
+        kaynak = source,
+        supabase = supabase.Status,
+        sonHataKodu = supabase.LastErrorCode
+    });
+});
 
 app.Run();

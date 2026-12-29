@@ -64,7 +64,7 @@ public sealed class RoomPersistenceService(
         {
             var since = DateTimeOffset.UtcNow - RoomLifetime;
             var rows = await supabase.SelectAllAsync<OdaRow>(
-                $"{Table}?select=kod,durum,oyun_basladi,updated_at&updated_at=gte.{Uri.EscapeDataString(since.ToString("O"))}",
+                $"{Table}?select=kod,durum,oyun_basladi,updated_at&updated_at=gte.{Uri.EscapeDataString(since.ToString("O"))}&order=kod",
                 ct);
 
             var now = DateTime.UtcNow;
@@ -175,30 +175,41 @@ public sealed class RoomPersistenceService(
         DateTimeOffset? UpdatedAt);
 }
 
-/// <summary>Soru havuzunu birkaç dakikada bir harfiyen_sorular tablosundan yeniler.</summary>
+/// <summary>
+/// Soru havuzunu birkaç dakikada bir harfiyen_sorular tablosundan yeniler.
+/// Havuz henüz Supabase'den okunamadıysa (açılışta hata) kısa aralıkla yeniden dener.
+/// </summary>
 public sealed class QuestionPoolRefreshService(
     QuestionBank questionBank,
     SupabaseRest supabase,
     IConfiguration configuration,
     ILogger<QuestionPoolRefreshService> logger) : BackgroundService
 {
+    private static readonly TimeSpan RetryInterval = TimeSpan.FromSeconds(30);
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         if (!supabase.IsEnabled) return;
 
         var minutes = configuration.GetValue("Supabase:QuestionRefreshMinutes", 5);
-        using var timer = new PeriodicTimer(TimeSpan.FromMinutes(Math.Max(1, minutes)));
+        var refreshInterval = TimeSpan.FromMinutes(Math.Max(1, minutes));
+        var failing = false;
         try
         {
-            while (await timer.WaitForNextTickAsync(stoppingToken))
+            while (true)
             {
+                await Task.Delay(questionBank.IsPoolFromSupabase ? refreshInterval : RetryInterval, stoppingToken);
                 try
                 {
                     await questionBank.RefreshFromSupabaseAsync(stoppingToken);
+                    failing = false;
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
-                    logger.LogWarning(ex, "Soru havuzu yenilenemedi; mevcut havuzla devam ediliyor.");
+                    // Sorun sürerken aynı uyarı tekrarlanmaz
+                    if (!failing)
+                        logger.LogWarning(ex, "Soru havuzu yenilenemedi; mevcut havuzla devam ediliyor, yeniden denenecek.");
+                    failing = true;
                 }
             }
         }

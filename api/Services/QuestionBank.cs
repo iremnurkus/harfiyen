@@ -27,7 +27,8 @@ public sealed class QuestionBank
     ];
 
     // Havuz değişebildiği için (Supabase'den periyodik yenileme) tek parça halinde değiştirilir.
-    private sealed record PoolSnapshot(IReadOnlyList<QuestionItem> AllQuestions, IReadOnlySet<string> PoolAnswers);
+    private sealed record PoolSnapshot(
+        IReadOnlyList<QuestionItem> AllQuestions, IReadOnlySet<string> PoolAnswers, string Source);
 
     private volatile PoolSnapshot _pool;
     // Cevap -> en son sorulduğu an. Tüm odalar için ortaktır; yeni panolarda en eski sorulanlar önce seçilir.
@@ -42,7 +43,7 @@ public sealed class QuestionBank
     {
         _supabase = supabase;
         _logger = logger;
-        _pool = BuildPool([]);
+        _pool = BuildPool([], SourceFallback);
 
         if (supabase.IsEnabled)
         {
@@ -64,7 +65,23 @@ public sealed class QuestionBank
         LoadFromFile();
     }
 
+    private const string SourceSupabase = "supabase";
+    private const string SourceFile = "dosya";
+    private const string SourceFallback = "yedek";
+
     public int PoolCount => _pool.PoolAnswers.Count;
+
+    /// <summary>Oyundaki soru sayısı ve nereden geldiği: "supabase" | "dosya" | "yedek".</summary>
+    public (int Count, string Source) PoolInfo
+    {
+        get
+        {
+            var pool = _pool;
+            return (pool.PoolAnswers.Count > 0 ? pool.PoolAnswers.Count : pool.AllQuestions.Count, pool.Source);
+        }
+    }
+
+    public bool IsPoolFromSupabase => _pool.Source == SourceSupabase;
 
     /// <summary>Tanımı ve cevabı birebir uyan soruyu bulur; oyunda yoksa null.</summary>
     public QuestionItem? FindQuestion(string? definition, string? answer) =>
@@ -82,9 +99,9 @@ public sealed class QuestionBank
             return;
         }
 
-        var previous = _pool.PoolAnswers.Count;
-        _pool = BuildPool(rows.Select(r => (r.Tanim, r.Cevap)));
-        if (_pool.PoolAnswers.Count != previous)
+        var previous = _pool;
+        _pool = BuildPool(rows.Select(r => (r.Tanim, r.Cevap)), SourceSupabase);
+        if (_pool.PoolAnswers.Count != previous.PoolAnswers.Count || _pool.Source != previous.Source)
         {
             _logger.LogInformation("Soru havuzu Supabase'den yüklendi: {Count} soru", _pool.PoolAnswers.Count);
         }
@@ -186,7 +203,7 @@ public sealed class QuestionBank
                 }
             }
 
-            _pool = BuildPool(entries);
+            _pool = BuildPool(entries, SourceFile);
             _logger.LogInformation("Soru havuzu yüklendi: {Count} soru ({Path})", _pool.PoolAnswers.Count, foundPath);
         }
         catch (Exception ex)
@@ -195,7 +212,8 @@ public sealed class QuestionBank
         }
     }
 
-    private static PoolSnapshot BuildPool(IEnumerable<(string? Definition, string? Answer)> entries)
+    private static PoolSnapshot BuildPool(
+        IEnumerable<(string? Definition, string? Answer)> entries, string source)
     {
         var all = new List<QuestionItem>();
         var poolAnswers = new HashSet<string>(StringComparer.Ordinal);
@@ -220,7 +238,7 @@ public sealed class QuestionBank
             }
         }
 
-        return new PoolSnapshot(all, poolAnswers);
+        return new PoolSnapshot(all, poolAnswers, poolAnswers.Count > 0 ? source : SourceFallback);
     }
 
     /// <summary>Sorunun oyunculara gösterildiğini kaydeder; sonraki panolarda sona bırakılır.</summary>
