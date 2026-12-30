@@ -29,6 +29,7 @@ Diğer komutlar:
     python bilirim.py harfiyen-aktar                            # eldeki soruları kontrol edip oyuna ekle
     python bilirim.py sunucu-temizle                            # oyundaki sunucu konuşmasını ve bilinen cevap hatalarını düzelt
     python bilirim.py dosya transkript.txt --baslik "Bölüm 1"   # elle kopyalanmış transkript
+    python bilirim.py topla --limit 3                           # YENİ videolardan soru topla, oyuna EKLEME (youtube_sorular.csv)
     python bilirim.py parolla --dene                            # Parolla'dan az sayıda soru çek, yalnızca CSV'ye yaz
     python bilirim.py parolla                                   # Parolla'dan soru çek, kontrol et, oyuna ekle
     python bilirim.py disa-aktar sorular.csv                    # tüm soruları CSV yap
@@ -195,7 +196,15 @@ def _ytdlp_transkript(video_id):
         return "\n".join(satirlar)
 
 
-def transkript_al(video_id):
+class YoutubeEngeli(Exception):
+    """YouTube istekleri engelliyor ya da robot doğrulaması istiyor."""
+
+
+ENGEL_RE = re.compile(r"IpBlocked|RequestBlocked|TooManyRequests|HTTP Error 429|not a bot|captcha", re.I)
+
+
+def transkript_al(video_id, engelde_dur=False):
+    """engelde_dur=True: YouTube engelinde yedek yolu denemez, YoutubeEngeli fırlatır."""
     os.makedirs(CACHE_KLASORU, exist_ok=True)
     yol = os.path.join(CACHE_KLASORU, f"{video_id}.txt")
     if os.path.exists(yol):
@@ -204,9 +213,13 @@ def transkript_al(video_id):
     try:
         metin = _api_transkript(video_id)
     except Exception as e1:
+        if engelde_dur and ENGEL_RE.search(f"{type(e1).__name__} {e1}"):
+            raise YoutubeEngeli(type(e1).__name__) from e1
         try:
             metin = _ytdlp_transkript(video_id)
         except Exception as e2:
+            if engelde_dur and ENGEL_RE.search(str(e2)):
+                raise YoutubeEngeli(str(e2).strip()[:150]) from e2
             raise RuntimeError(f"{type(e1).__name__} / yt-dlp: {e2}")
     with open(yol, "w", encoding="utf-8") as f:
         f.write(metin)
@@ -456,6 +469,116 @@ def noktalamali_mi(metin):
     """Kural modu noktalama ister. Otomatik (ASR) altyazılar genelde noktalamasızdır (100 kelimede ~0, noktalamalıda ~20)."""
     kelime = max(len(metin.split()), 1)
     return 100 * len(re.findall(r"[.?!]", metin)) / kelime >= 5
+
+
+# ------------------------------------------------ Kelime Oyunu (tv2) için kural tabanlı ayrıştırıcı
+# Programın akışı:  "Beş harflilerdeyiz. Arapça kökenli tek kelime görelim." -> TANIM -> ">>" yarışmacı konuşur, harf alır
+#                   -> sunucu cevabı tekrarlar: "Beyan. Doğru cevap."  (bilinemezse: "Kıyafet olacaktı")
+# Her yarışmacıya 14 soru sorulur: 4'ten 10 harfliye kadar her uzunluktan ikişer tane. Cevabın harf sayısı bu sıraya
+# uymuyorsa altyazı cevabı yanlış yazmış olabilir: guven='dusuk'.
+KO_CEVAP_RE = re.compile(r"\bdo[ğg]ru[.,]?\s+cevap\b|\bolacakt[ıi]\b", re.I)
+KO_YARISMACI_RE = re.compile(r"\bilk (?:kelime|soru)\w*(?: \w+)? gel(?:iyor|ir|sin)\b", re.I)
+KO_IPUCU_RE = re.compile(  # tanımdan hemen önceki sunucu sözü
+    r"\b(?:görelim|gelsin|buyursunlar|bakalım|bakayım|geliyor|gönder|soruyoruz|nasılmış|neymiş|soracağız|isteyeceğiz|istiyoruz)\b", re.I)
+KO_DUYURU_RE = re.compile(
+    r"harfl[ie]|harfliyiz|kökenli(?:yiz|ymiş)?(?: \w+){0,3}$|\b(?:tek|iki|birleşik)(?: bir)? kelime|mastarla bitiyor|istediğimiz cevap|"
+    r"\b(?:ihtiyacımız|efendim|saniye\w*|sürem?iz|sorumuz|harfimiz)\b", re.I)
+KO_SOHBET_RE = re.compile(  # tanım isimle ya da mastarla biter; çekimli fiille ve hitapla biten cümle sohbettir
+    r"\b(?:Bey|Hanım)\b|yerden geldi|\b(?:yani|ya|gibi|bu|var|yok|işte|değil|mi|mı|mu|mü|olur|olacak|bilirsiniz)$|"
+    r"(?:[ıiuü]yor(?:um|uz|sunuz|lar|muş)?|(?:y?[ae]ca[kğ]|y?ece[kğ])(?:ım|im|ız|iz|lar|ler|sınız|siniz)|"
+    r"[sş][ıiuü]n[ıiuü]z|[ıiuü]yoruz|d[ıiuü]k|d[ıiuü]m|t[ıiuü]k|t[ıiuü]m|el[iı]m|al[ıi]m)$", re.I)
+KO_SAYILAR = {"dört": 4, "beş": 5, "altı": 6, "yedi": 7, "sekiz": 8, "dokuz": 9, "on": 10}
+KO_SIRA_RE = re.compile(r"harf(?:l[ie]|iler)|\bson soru", re.I)   # yeni sorunun duyurusu
+KO_HARFLI_RE = re.compile(r"\b(dört|beş|altı|yedi|sekiz|dokuz|on|10|[4-9])\w{0,2}\.?\s+harf(?:l[ie]|iler)", re.I)
+KO_YARIM_RE = re.compile(r"\b(?:kullanılan|gelen|olan|verilen|bulunan|yapılan|eden|bir|ve|veya|ya da|için|ile|gibi|en)$", re.I)
+
+
+def _ko_cumleler(metin):
+    """[(cümle, konuşmacı bu cümleyle mi değişti)]"""
+    sonuc = []
+    for sira in metin.split(">>"):
+        for i, c in enumerate(c for c in BOL_RE.split(sira.strip()) if c.strip(" .,")):
+            sonuc.append((c.strip(), i == 0))
+    return sonuc
+
+
+def _ko_soru(cumleler):
+    """Duyurudan sonraki ilk tanım cümlesi: (soru, duyuru metni, kesin mi) ya da None."""
+    bas = max([i for i, (c, _) in enumerate(cumleler) if KO_SIRA_RE.search(c)] or [0])
+    ipucu = next((i for i in range(bas, len(cumleler)) if KO_IPUCU_RE.search(cumleler[i][0])), None)
+    if ipucu is None:
+        return None
+    for i in range(ipucu + 1, len(cumleler)):
+        tam = cumleler[i][0]
+        c = re.split(r"\s+(?:e+|ı+|h?ı*m+)\b[\s,.]*", tam, maxsplit=1)[0]  # "... üzüntü duyan kimse eee pişman ama e harf alayım"
+        if re.search(r"\bharf(?:i|ler)? (?:al[ıa]|ver|rica)", c, re.I) or i > ipucu + 8:
+            return None  # yarışmacı harf almaya başlamış, tanım kaçmış
+        if KO_IPUCU_RE.search(c) and len(c.split()) < 12:
+            ipucu = i
+            continue
+        if c.endswith("?") or len(c.split()) < 4 or (KO_DUYURU_RE.search(c) and len(c.split()) < 8) or KO_SOHBET_RE.search(c.rstrip(" .,!")):
+            continue
+        kesin = c == tam and tam[-1] in ".!"  # noktasız biten tanımın sınırı belirsizdir
+        c = re.sub(r"(?<=m[ae]k)\s+süre[.!]?$", "", c)  # tanıma yapışan "Süre!" uyarısı
+        if KO_YARIM_RE.search(c.rstrip(" ,")) and i + 1 < len(cumleler):  # tanımın sonu öbür konuşmacıya yazılmış
+            c, kesin = f"{c} {cumleler[i + 1][0]}", False
+        son = c.rstrip(" .,!").split()[-1]
+        if son[:1].isupper():
+            kesin = False  # yarışmacının ilk tahmini tanıma yapışmış olabilir: "... tarım emekçisi Rençper."
+        soru = _soru_duzelt([c.rstrip(" ,")])
+        return (soru, " ".join(x for x, _ in cumleler[bas:i]), kesin) if len(soru) >= 15 else None
+    return None
+
+
+def _ko_uzunluk(cevap):
+    return len(re.sub(r"[^\w]", "", cevap))
+
+
+def kelimeoyunu_cikar(metin):
+    """Kelime Oyunu transkriptinden [{soru, cevap, kategori, puan, guven}] çıkarır. Noktalama ve ">>" işareti ister."""
+    metin = re.sub(r"\s+", " ", ETIKET_RE.sub("", metin).replace("&gt;", ">"))
+    if metin.count(">>") < 50:
+        return []
+    sonuc = []
+    for bolum in KO_YARISMACI_RE.split(metin)[1:]:
+        adaylar, son = [], 0
+        for m in KO_CEVAP_RE.finditer(bolum):
+            cumleler = _ko_cumleler(bolum[son : m.start()])
+            bulunan = _ko_soru([("ilk kelime geliyor", True)] + cumleler if not adaylar and not son else cumleler)
+            bilindi = not m.group().lower().startswith("olacak")
+            if not bulunan:
+                if bilindi:  # tanımı ayrıştırılamadı ama sırada yer tutar
+                    adaylar.append(None)
+                    son = m.end()
+                continue
+            son = m.end()
+            adaylar.append((*bulunan, [re.sub(r"^(?:e+|evet)[\s,.]+", "", c, flags=re.I).strip(" .,;:!?") for c, _ in cumleler[-5:]], bilindi))
+        n = len(adaylar)
+        for k, aday in enumerate(adaylar):
+            if not aday:
+                continue
+            soru, duyuru, kesin, sozler, bilindi = aday
+            uzunluklar = {4 + s // 2 for s in range(k, max(k, 13 - (n - 1 - k)) + 1)}
+            d = KO_HARFLI_RE.search(duyuru)
+            if d:
+                uzunluklar &= {KO_SAYILAR.get(d.group(1).lower()) or int(d.group(1))}
+            cevap = sozler[-1]
+            if _ko_uzunluk(cevap) not in uzunluklar:  # "Ana yurt >> anayt": harf sayısı tutan yakın söyleyişi al
+                cevap = next((c for c in reversed(sozler[:-1]) if _ko_uzunluk(c) in uzunluklar
+                              and difflib.SequenceMatcher(None, norm(c), norm(cevap)).ratio() >= 0.7), cevap)
+            if re.search(r"birleşik", duyuru, re.I):
+                cevap = cevap.replace(" ", "")
+            elif re.search(r"tek kelime", duyuru, re.I) and " " in cevap:
+                kesin = False
+            if not cevap or len(cevap.split()) > 3 or len(norm(cevap)) < 3:
+                continue
+            uygun = _ko_uzunluk(cevap) in uzunluklar and len(uzunluklar) <= 2
+            if not bilindi and not uygun:
+                continue
+            kategori = next((ad for ad, kalip in KATEGORILER if re.search(kalip, duyuru, re.I)), "Diğer")
+            sonuc.append({"soru": soru, "cevap": cevap[:1].replace("i", "İ").upper() + cevap[1:], "kategori": kategori, "puan": None,
+                          "guven": "yuksek" if kesin and uygun and bilindi else "dusuk"})
+    return sonuc
 
 
 # ---------------------------------------------------------------------- iş akışı
@@ -1253,6 +1376,130 @@ def otomatik(url, limit=None, dogrula_et=True, csv_yolu="sorular.csv"):
     hazirla(csv_yolu)
 
 
+# ------------------------------------------------------- oyuna eklemeden toplama (zamanlanmış görev için)
+LISTE_URL = "https://www.youtube.com/playlist?list=PLFHwze3b-3Ls"   # Ben Bilirim TV360
+KELIME_OYUNU_URL = "https://www.youtube.com/playlist?list=PL8q5DJEEe6TuzIxNbnsG8RUnY_sfHaqOY"   # Kelime Oyunu tv2
+TOPLANAN_CSV = "youtube_sorular.csv"
+TOPLAMA_HATALARI = "toplama_hatalari.json"   # {video_id: başarısız deneme sayısı}
+TOPLAMA_GUNLUGU = "toplama.log"
+TOPLANAN_ALANLAR = ["kaynak", "video_id", "video", "kategori", "soru", "cevap", "guven", "tarih"]
+
+
+# (kaynak sütunu, oynatma listesi, soru çıkarıcı, ağırlık): çalışma başına en çok --limit x ağırlık video işlenir.
+# Ağırlık Ben Bilirim'dedir (--limit 3 ile 9 Ben Bilirim + 6 Kelime Oyunu).
+TOPLAMA_KAYNAKLARI = [
+    ("youtube", LISTE_URL, kural_cikar, 3),
+    ("kelimeoyunu", KELIME_OYUNU_URL, kelimeoyunu_cikar, 2),
+]
+
+
+def _toplama_yaz(mesaj):
+    with open(TOPLAMA_GUNLUGU, "a", encoding="utf-8") as f:
+        f.write(f"{time.strftime('%Y-%m-%d %H:%M')}  {mesaj}\n")
+    if sys.stdout:  # pythonw ile çalışırken ekran yoktur
+        print(mesaj.encode(sys.stdout.encoding or "utf-8", "replace").decode(sys.stdout.encoding or "utf-8"))
+
+
+def topla(url=None, limit=3, bekle=20):
+    """Her kaynakta transkripti henüz inmemiş en çok limit x ağırlık videodan soru çıkarıp youtube_sorular.csv'ye tekrarsız ekler.
+    url verilirse yalnızca o liste, Ben Bilirim kurallarıyla işlenir. Veritabanına bağlanmaz, oyuna soru eklemez.
+    İnen transkript transkriptler/ içinde kalır; video böylece bir daha seçilmez. Altyazısı iki kez alınamayan video
+    atlanır, 3 video üst üste alınamazsa o kaynak durur. Bir kaynağın hatası öbürünü durdurmaz; YouTube engellerse
+    çalışmanın tamamı hemen durur."""
+    os.chdir(os.path.dirname(os.path.abspath(__file__)))
+    kaynaklar = [("youtube", url, kural_cikar, 1)] if url else TOPLAMA_KAYNAKLARI
+    gorulen = set()
+    try:
+        if os.path.exists(TOPLANAN_CSV):
+            with open(TOPLANAN_CSV, newline="", encoding="utf-8-sig") as f:
+                gorulen = {norm(s["soru"]) for s in csv.DictReader(f)}
+        # Dosya Excel'de açıksa Windows yazdırmaz: transkript inip sorular kaybolmasın diye önce burada denenir
+        with open(TOPLANAN_CSV, "a", newline="", encoding="utf-8") as f:
+            if f.tell() == 0:
+                f.write("\ufeff")
+                csv.writer(f).writerow(TOPLANAN_ALANLAR)
+    except Exception as e:
+        _toplama_yaz(f"HATA: {type(e).__name__}: {e}")
+        sys.exit(1)
+
+    sorunlu = False
+    for kaynak, liste, cikar, agirlik in kaynaklar:
+        try:
+            tamam = _kaynak_topla(kaynak, liste, cikar, limit * agirlik, bekle, gorulen)
+        except YoutubeEngeli as e:
+            _toplama_yaz(f"{_kaynak_oneki(kaynak)}YouTube engelledi, çalışma durduruldu: {e}")
+            sorunlu = True
+            break
+        except Exception as e:
+            _toplama_yaz(f"{_kaynak_oneki(kaynak)}HATA: {type(e).__name__}: {e}")
+            tamam = False
+        sorunlu = sorunlu or not tamam
+    if sorunlu:
+        sys.exit(1)
+
+
+def _kaynak_oneki(kaynak):
+    return "" if kaynak == "youtube" else f"{kaynak}: "
+
+
+def _kaynak_topla(kaynak, url, cikar, limit, bekle, gorulen):
+    """Tek kaynağı işler; altyazılar üst üste alınamadığı için durduysa False döner."""
+    onek = _kaynak_oneki(kaynak)
+    hatalar = {}
+    if os.path.exists(TOPLAMA_HATALARI):
+        with open(TOPLAMA_HATALARI, encoding="utf-8") as f:
+            hatalar = json.load(f)
+    videolar = playlist_videolari(url)
+    inmis = {os.path.splitext(d)[0] for d in os.listdir(CACHE_KLASORU)} if os.path.isdir(CACHE_KLASORU) else set()
+    bekleyen = [(v, b) for v, b in videolar if v not in inmis and hatalar.get(v, 0) < 2]
+    islenen = eklenen = noktalamasiz = 0
+    engel = None
+    alinamayan = []  # üst üste altyazısı alınamayanlar
+    for i, (vid, baslik) in enumerate(bekleyen):
+        if islenen >= limit or len(alinamayan) >= 3:
+            break
+        if i:
+            time.sleep(bekle)  # YouTube'a nazik davran
+        try:
+            metin = transkript_al(vid, engelde_dur=True)
+        except YoutubeEngeli as e:
+            engel = e  # videonun kusuru değil, hata sayılmaz
+            break
+        except Exception as e:
+            hatalar[vid] = hatalar.get(vid, 0) + 1
+            alinamayan.append(vid)
+            _toplama_yaz(f"{onek}altyazı alınamadı: {vid} "
+                         f"({str(e).strip().splitlines()[0][:150] if str(e).strip() else type(e).__name__})")
+            continue
+        alinamayan = []
+        islenen += 1
+        uygun = noktalamali_mi(metin)
+        noktalamasiz += not uygun
+        sorular = cikar(metin) if uygun else []
+        with open(TOPLANAN_CSV, "a", newline="", encoding="utf-8") as f:
+            w = csv.writer(f)
+            for s in sorular:
+                if norm(s["soru"]) in gorulen or GORSEL_RE.search(s["soru"]):
+                    continue
+                gorulen.add(norm(s["soru"]))
+                w.writerow([kaynak, vid, baslik, s["kategori"], s["soru"], s["cevap"], s["guven"],
+                            time.strftime("%Y-%m-%d")])
+                eklenen += 1
+    durdu = len(alinamayan) >= 3
+    if durdu:  # engel videoya değil bağlantıya ait olabilir: bu denemeler sayılmasın
+        for vid in alinamayan:
+            hatalar[vid] -= 1
+    with open(TOPLAMA_HATALARI, "w", encoding="utf-8") as f:
+        json.dump(hatalar, f)
+    _toplama_yaz(f"{onek}{islenen} video işlendi, {eklenen} yeni soru, listede toplam {len(gorulen)}, "
+                 f"bekleyen video {len(bekleyen) - islenen}"
+                 + (f" | {noktalamasiz} videonun altyazısı noktalamasız, soru çıkarılamadı" if noktalamasiz else "")
+                 + (" | 3 video üst üste alınamadı, durduruldu" if durdu else ""))
+    if engel:
+        raise engel
+    return not durdu
+
+
 def dosya(yol, baslik=None):
     con = db_ac()
     with open(yol, encoding="utf-8") as f:
@@ -1433,6 +1680,10 @@ def main():
     d.add_argument("--baslik")
     d.add_argument("--havuza-ekle", action="store_true", help="artık gerekmez: sorular zaten doğrudan eklenir")
 
+    t = alt.add_parser("topla", help=f"yeni videolardan soru topla, oyuna ekleme ({TOPLANAN_CSV})")
+    t.add_argument("url", nargs="?", help="yalnızca bu listeyi işle (varsayılan: Ben Bilirim ve Kelime Oyunu)")
+    t.add_argument("--limit", type=int, default=3, help="video sayısı katsayısı: Ben Bilirim 3 katı, Kelime Oyunu 2 katı (varsayılan 3)")
+
     pa = alt.add_parser("parolla", help="Parolla'nın sınırsız modundan soru çek, kontrol et, oyuna ekle")
     pa.add_argument("--istek", type=int, help="kaç istek atılsın (her istek en çok 26 soru; varsayılan 100, --dene ile 5)")
     pa.add_argument("--dene", action="store_true", help=f"oyuna ekleme, sonucu {PAROLLA_ONIZLEME_CSV} dosyasına yaz")
@@ -1461,6 +1712,8 @@ def main():
         otomatik(arg.url, arg.limit, not arg.dogrulama_yok, arg.csv)
     elif arg.komut == "dosya":
         dosya(arg.yol, arg.baslik)
+    elif arg.komut == "topla":
+        topla(arg.url, arg.limit)
     elif arg.komut == "parolla":
         parolla(arg.istek, arg.dene)
     elif arg.komut == "disa-aktar":
