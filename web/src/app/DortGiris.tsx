@@ -6,7 +6,7 @@ import { Taslar } from "./ModSecimi";
 import NasilOynanir from "./NasilOynanir";
 import "./dort-giris.css";
 
-/** 4 kişilik oyunun girişi: üstte karakter şeridi, altında oda kur | oyuncu adı | kodla katıl. */
+/** 4 kişilik oyunun girişi: üstte karakter şeridi, altında oyuncu adı | oda kur | kodla katıl. */
 export default function DortGiris({
   karakter,
   onKarakter,
@@ -50,6 +50,7 @@ export default function DortGiris({
             <h3>
               <label htmlFor="create-player-name">Oyuncu adın</label>
             </h3>
+            <p>Oyunda bu adla görünürsün.</p>
             <input
               autoComplete="nickname"
               form="oda-kur"

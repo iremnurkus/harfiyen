@@ -4,6 +4,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import "./antrenman.css";
 import GeriDugmesi from "./GeriDugmesi";
 import HataBildir from "./HataBildir";
+import Klavye, { useOyunKlavyesi } from "./Klavye";
 import { SoruTablasi } from "./OyunTablasi";
 
 type Soru = { definition: string; answer: string };
@@ -53,6 +54,7 @@ export default function Antrenman({ istek, onGeri }: Props) {
   const [durum, setDurum] = useState<Durum>("soru");
   const [bilinen, setBilinen] = useState(0);
   const [girdi, setGirdi] = useState("");
+  const oyunKlavyesi = useOyunKlavyesi();
   const [yanlis, setYanlis] = useState(false);
   const [hata, setHata] = useState("");
   // Aynı tohumla ilerledikçe sunucu soruları tekrar etmez
@@ -147,6 +149,29 @@ export default function Antrenman({ istek, onGeri }: Props) {
 
   const harfler = soru ? Array.from(soru.answer) : [];
 
+  const eylemler = (
+    <>
+      <button
+        className="secondary-button"
+        type="button"
+        disabled={!soru || durum !== "soru"}
+        // İmleç cevap kutusunda kalsın
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={harfAc}
+      >
+        Harf aç
+      </button>
+      <button
+        className="secondary-button"
+        type="button"
+        disabled={!soru || durum !== "soru"}
+        onClick={() => setDurum("acildi")}
+      >
+        Cevabı göster
+      </button>
+    </>
+  );
+
   return (
     <section className="game-screen is-oda is-antrenman">
       <GeriDugmesi onGeri={onGeri} />
@@ -186,14 +211,19 @@ export default function Antrenman({ istek, onGeri }: Props) {
             </button>
           )
         ) : durum === "soru" ? (
-          <form className="answer-form" onSubmit={cevapla}>
+          <form
+            className={`answer-form ${oyunKlavyesi ? "is-klavyeli" : ""}`}
+            id="cevap-formu"
+            onSubmit={cevapla}
+          >
             <input
               aria-invalid={yanlis}
               aria-label="Cevabın"
               autoComplete="off"
-              autoFocus
+              autoFocus={!oyunKlavyesi}
               autoCapitalize="characters"
               className={`answer-input ${yanlis ? "is-yanlis" : ""}`}
+              inputMode={oyunKlavyesi ? "none" : undefined}
               lang="tr"
               onChange={(e) => {
                 setGirdi(e.target.value.toLocaleUpperCase("tr-TR"));
@@ -209,6 +239,18 @@ export default function Antrenman({ istek, onGeri }: Props) {
             >
               Cevapla <span aria-hidden="true">→</span>
             </button>
+            {oyunKlavyesi && (
+              <Klavye
+                deger={girdi}
+                onDegis={(degistir) => {
+                  setGirdi(degistir);
+                  setYanlis(false);
+                }}
+                form="cevap-formu"
+              >
+                {eylemler}
+              </Klavye>
+            )}
           </form>
         ) : (
           <button className="buzz-button" type="button" autoFocus onClick={sonraki}>
@@ -217,26 +259,10 @@ export default function Antrenman({ istek, onGeri }: Props) {
         )}
       </SoruTablasi>
 
-      <div className="antrenman-eylemler">
-        <button
-          className="secondary-button"
-          type="button"
-          disabled={!soru || durum !== "soru"}
-          // İmleç cevap kutusunda kalsın
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={harfAc}
-        >
-          Harf aç
-        </button>
-        <button
-          className="secondary-button"
-          type="button"
-          disabled={!soru || durum !== "soru"}
-          onClick={() => setDurum("acildi")}
-        >
-          Cevabı göster
-        </button>
-      </div>
+      {/* Klavye açıkken bu düğmeler tuşların üstünde durur */}
+      {!(oyunKlavyesi && soru && durum === "soru") && (
+        <div className="antrenman-eylemler">{eylemler}</div>
+      )}
     </section>
   );
 }

@@ -165,6 +165,8 @@ export function SoruTablasi({
             {
               "--genis": kutuBoyu(uzunluklar, 530, 290, 60),
               "--dar": kutuBoyu(uzunluklar, 332, 230, 44),
+              // Telefonda oyun klavyesi açıkken (klavye.css)
+              "--kisa": kutuBoyu(uzunluklar, 332, 100, 42),
             } as CSSProperties
           }
           aria-label="Cevap harfleri"

@@ -10,16 +10,19 @@
 .dort-baslik .mod-taslar { margin: 0; }
 .dort-baslik .mod-taslar > span { width: 4.5rem; border-radius: 16px; background: #fff; color: #e02424; box-shadow: 0 6px 0 var(--line); font-size: 2.75rem; letter-spacing: 0; }
 
-.dort-alanlar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr) minmax(0, 1fr); padding-block: 1.75rem 2.125rem; }
-.dort-alanlar > * { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2); padding-inline: var(--space-4); }
-.dort-kur { order: -1; }
-.dort-ad { border-inline: 3px solid var(--cell); }
+.dort-alanlar { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.dort-alanlar > * { display: flex; min-width: 0; flex-direction: column; gap: var(--space-2); padding: 1.75rem var(--space-4) 2.125rem; }
+.dort-katil { border-left: 3px solid var(--cell); }
+/* Ad bölümü turuncu; yanındaki oda kurma düğmesi ondan ayrılsın diye DÖRT taşları gibi kırmızı */
+.dort-ad { border-radius: 0 0 0 var(--radius-card); background: var(--accent); }
+.dort-kur .primary-button { background: #e02424; color: #fff; box-shadow: 0 5px 0 #a31212; }
+.dort-kur .primary-button:hover:not(:disabled) { background: #ea3535; }
 .dort-alanlar h3 { font-size: 2rem; }
 .dort-alanlar p { margin-bottom: var(--space-2); line-height: 1.4; }
 .dort-alanlar input {
   width: 100%;
   min-width: 0;
-  min-height: 4rem;
+  min-height: 3.5rem;
   padding: 0 var(--space-3);
   border: 2px solid var(--foreground);
   border-radius: var(--radius);
@@ -28,23 +31,21 @@
   font-size: 1.1875rem;
 }
 .dort-alanlar input::placeholder { color: var(--secondary); opacity: 1; }
-.dort-alanlar #create-player-name { flex: 1; min-height: 6.5rem; margin-top: var(--space-2); background: var(--cell); font-size: 2.25rem; font-weight: 800; letter-spacing: -0.02em; }
-.dort-alanlar button { min-height: 4rem; font-size: 1.1875rem; }
+.dort-alanlar #create-player-name { margin-top: auto; font-weight: 700; }
+.dort-alanlar button { min-height: 3.5rem; font-size: 1.1875rem; }
 .dort-kur .primary-button { margin-top: auto; }
 .dort-kod { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-2); margin-top: auto; }
 .dort-kod input { padding-inline: 0.75rem; letter-spacing: 0.04em; }
 .dort-kod .secondary-button { padding-inline: 1.25rem; }
 
-/* Tablet ve telefon: her şey alt alta, önce karakter ve ad */
+/* Tablet ve telefon: her şey alt alta, önce karakter ve ad; tablette oda kur ile katıl yan yana kalır */
 @media (max-width: 999px) {
   .app-shell:has(.hero.is-start .dort-tabla) .hero.is-start { padding-block: 5rem var(--space-5); }
   .dort-tabla { width: 100%; max-width: 34rem; margin-inline: auto; }
-  .dort-alanlar { grid-template-columns: minmax(0, 1fr); gap: 1.375rem; padding-block: 1.375rem 1.75rem; }
-  .dort-alanlar > * { padding-inline: 1.25rem; }
-  .dort-alanlar > * + * { padding-top: 1.375rem; border-top: 3px solid var(--cell); }
-  .dort-kur { order: 0; }
-  .dort-ad { border-inline: 0; }
-  .dort-alanlar #create-player-name { flex: none; min-height: 6rem; }
+  .dort-alanlar { grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); }
+  .dort-tabla .karakter-kutu { padding-bottom: 1.375rem; }
+  .dort-alanlar > * { padding: 1.375rem 1.125rem 1.75rem; }
+  .dort-ad { grid-column: 1 / -1; border-radius: 0; }
 }
 @media (max-width: 760px) {
   .dort-baslik .mod-taslar > span { width: 3.5rem; border-radius: 13px; font-size: 2.125rem; }
@@ -55,4 +56,10 @@
   .dort-ust .mod-geri { left: 9.5rem; min-width: 2.5rem; justify-content: center; font-size: 0; }
   .dort-ust .mod-geri span { font-size: 1.125rem; }
   .dort-ust .nasil-dugmesi { font-size: 0.75rem; }
+}
+/* Telefon: üç bölüm alt alta */
+@media (max-width: 599px) {
+  .dort-alanlar { grid-template-columns: minmax(0, 1fr); }
+  .dort-alanlar > * { padding: 1.375rem 1.25rem 1.5rem; }
+  .dort-alanlar > .dort-katil { padding-bottom: 1.75rem; border-top: 3px solid var(--cell); border-left: 0; }
 }

@@ -11,6 +11,7 @@ import BeklemeOdasi from "./BeklemeOdasi";
 import DortGiris from "./DortGiris";
 import HataBildir from "./HataBildir";
 import Karakter, { HAYVANLAR, karakterOku, karakterYaz, type KarakterSecimi } from "./Karakter";
+import Klavye, { useOyunKlavyesi } from "./Klavye";
 import ModSecimi from "./ModSecimi";
 import OdadanAyril, { OdaKapandi } from "./OdadanAyril";
 import { SecimTablasi, SoruTablasi } from "./OyunTablasi";
@@ -346,6 +347,7 @@ export default function Home() {
     return () => clearTimeout(t);
   }, [notice]);
   const [answerInput, setAnswerInput] = useState("");
+  const oyunKlavyesi = useOyunKlavyesi();
   const [sonSoru, setSonSoru] = useState<SonSoru | null>(null);
 
   // Doğru cevapta harfler bilen oyuncunun kartındaki "+ puan"a uçup onu artırır, sonra o puan toplama katılır, kart eski boyuna döner.
@@ -1120,14 +1122,16 @@ export default function Home() {
             >
               {canAnswer ? (
                 <form
-                  className="answer-form"
+                  className={`answer-form ${oyunKlavyesi ? "is-klavyeli" : ""}`}
+                  id="cevap-formu"
                   onSubmit={handleSubmitAnswer}
                 >
                   <input
                     autoComplete="off"
-                    autoFocus
+                    autoFocus={!oyunKlavyesi}
                     autoCapitalize="characters"
                     className="answer-input"
+                    inputMode={oyunKlavyesi ? "none" : undefined}
                     lang="tr"
                     onChange={(e) =>
                       setAnswerInput(e.target.value.toLocaleUpperCase("tr-TR"))
@@ -1142,6 +1146,9 @@ export default function Home() {
                   >
                     Cevapla <span aria-hidden="true">→</span>
                   </button>
+                  {oyunKlavyesi && (
+                    <Klavye deger={answerInput} onDegis={setAnswerInput} form="cevap-formu" />
+                  )}
                 </form>
               ) : canPressButton ? (
                 <button
