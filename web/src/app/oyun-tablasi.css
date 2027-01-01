@@ -121,7 +121,8 @@
 
 /* Tablet ve telefon: iki yarı alt alta */
 @media (max-width: 999px) {
-  .game-screen.is-oda { width: 100%; max-width: 34rem; margin-inline: auto; }
+  /* Üst satır logonun hemen altında başlar */
+  .game-screen.is-oda { width: 100%; max-width: 34rem; margin-inline: auto; padding-top: calc(env(safe-area-inset-top) + 3.875rem) !important; row-gap: 0.875rem; }
   .oyun-tablasi { height: auto; }
   .oyun-tablasi.is-secim, .oyun-tablasi.soru-tablasi { grid-template-columns: minmax(0, 1fr); }
   .tabla-renkli { border-radius: var(--radius-card) var(--radius-card) 0 0; }
@@ -146,7 +147,7 @@
   .harf-satiri { --k: min(3.25rem, calc(100cqw * var(--dar) / 334)); }
   .soru-tablasi .answer-submit { padding-inline: 1rem; font-size: 1.0625rem; }
 
-  .oyuncu-kartlari { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: 0.875rem 0.625rem; margin-top: 0.25rem; }
+  .oyuncu-kartlari { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: row; gap: 0.875rem 0.625rem; margin-top: 0.75rem; }
   .oyuncu-karti { height: 3.25rem; grid-template-columns: 2.875rem minmax(0, 1fr) auto; gap: 0.25rem; padding: 0 0.5rem 0 0.25rem; }
   .oyuncu-karti.is-cevapliyor { scale: 1.04; }
   .oyuncu-yuzu { width: 2.875rem; }
@@ -154,3 +155,6 @@
   .oyuncu-karti .score-name { font-size: 0.875rem; }
   .oyuncu-karti .score-value { font-size: 1.125rem; }
 }
+
+/* Dar telefon: soru sayısı ile "Hata bildir" üst üste binmesin */
+@media (max-width: 380px) { .is-oda .game-meta { font-size: 0.6875rem; letter-spacing: 0.04em; } }
